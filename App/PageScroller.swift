@@ -433,7 +433,6 @@ final class PageSlot: UIView {
         super.init(frame: .zero)
         picture.contentMode = .scaleAspectFit
         spinner.color = color
-        retry.setTitle("Couldn't load this page. Tap to try again.", for: .normal)
         retry.titleLabel?.numberOfLines = 0
         retry.titleLabel?.textAlignment = .center
         retry.setTitleColor(color, for: .normal)
@@ -450,7 +449,7 @@ final class PageSlot: UIView {
         super.layoutSubviews()
         picture.frame = bounds
         spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        retry.frame = CGRect(x: 20, y: bounds.midY - 50, width: max(0, bounds.width - 40), height: 100)
+        retry.frame = CGRect(x: 20, y: bounds.midY - 100, width: max(0, bounds.width - 40), height: 200)
     }
 
     func load(book: Book, number: Int, adjustments: Adjustments, images: ImageLoader) {
@@ -475,6 +474,7 @@ final class PageSlot: UIView {
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.spinner.stopAnimating()
+                self?.retry.setTitle(error.localizedDescription + "\n\nTap to try again.", for: .normal)
                 self?.retry.isHidden = false
             }
         }

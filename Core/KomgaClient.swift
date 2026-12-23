@@ -6,6 +6,8 @@ import FoundationNetworking
 enum KomgaError: LocalizedError, Equatable {
     case unauthorized
     case notFound
+    case fileMissing
+    case notAnalysed
     case server(Int)
     case unreachable
     case notKomga
@@ -14,6 +16,8 @@ enum KomgaError: LocalizedError, Equatable {
         switch self {
         case .unauthorized: return "Komga rejected the login. Check the API key, or the email and password."
         case .notFound: return "Komga could not find that item."
+        case .fileMissing: return "Komga knows this comic but can't open its file. Check that the drive with your comics is connected to the server, then restart Komga."
+        case .notAnalysed: return "Komga couldn't read this comic's file. It may be damaged or in a format Komga doesn't support."
         case .server(let code): return "Komga returned an error (\(code))."
         case .unreachable: return "Can't reach Komga. Check that the Pi is on, and that Tailscale is connected if you're away from home."
         case .notKomga: return "Something answered at that address, but it doesn't look like Komga."
@@ -142,13 +146,13 @@ actor KomgaClient {
         do { return try await get("api/v1/books/\(id)/next") } catch KomgaError.notFound { return nil }
     }
 
-    /// Asks for images only: Komga answers "*/*" with a raw PDF page for PDF books.
+    /// Asks for an image, or JSON so that errors arrive with a reason. Komga answers "*/*" with a raw PDF page for PDF books.
     func pageImage(book: String, page: Int) async throws -> Data {
-        try await send("api/v1/books/\(book)/pages/\(page)", accept: "image/*")
+        try await send("api/v1/books/\(book)/pages/\(page)", accept: "image/*, application/json;q=0.5")
     }
 
     func thumbnail(_ item: ThumbnailItem) async throws -> Data {
-        try await send(item.path, accept: "image/*")
+        try await send(item.path, accept: "image/*, application/json;q=0.5")
     }
 
     // MARK: Progress
@@ -228,6 +232,15 @@ actor KomgaClient {
         return request
     }
 
+    /// Komga uses 404 for several problems and tells them apart in the message.
+    private static func reason(forMissing data: Data) -> KomgaError {
+        struct Body: Decodable { let message: String? }
+        let message = (try? JSONDecoder().decode(Body.self, from: data))?.message ?? ""
+        if message.contains("File not found") { return .fileMissing }
+        if message.contains("analysis failed") { return .notAnalysed }
+        return .notFound
+    }
+
     private func fetch(_ request: URLRequest) async throws -> Data {
         let data: Data
         let response: URLResponse
@@ -244,7 +257,7 @@ actor KomgaClient {
         switch http.statusCode {
         case 200..<300: return data
         case 401, 403: throw KomgaError.unauthorized
-        case 404: throw KomgaError.notFound
+        case 404: throw Self.reason(forMissing: data)
         default: throw KomgaError.server(http.statusCode)
         }
     }
