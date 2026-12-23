@@ -1,0 +1,50 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write      # to publish the finished IPA as a release
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Create the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Compile
+        run: |
+          set -o pipefail
+          xcodebuild -project RiotReader.xcodeproj -scheme RiotReader \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tee build.log
+
+      - name: Show errors
+        if: failure()
+        run: |
+          echo '### Copy everything below and send it to Claude' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          (grep -E 'error:' build.log || tail -40 build.log) | sort -u >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package the IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RiotReader.app Payload/
+          codesign --force --sign - Payload/RiotReader.app
+          zip -qry RiotReader.ipa Payload
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest RiotReader.ipa --target "$GITHUB_SHA" \
+            --title "Riot Reader" --notes "Open RiotReader.ipa below on the iPad to download it."

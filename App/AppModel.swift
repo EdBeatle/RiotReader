@@ -1,0 +1,217 @@
+import SwiftUI
+import UIKit
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var config: ServerConfig?
+    @Published private(set) var libraries: [Library] = []
+    @Published private(set) var connectionError: String?
+    @Published private(set) var downloads: [PageStore.Download] = []
+    /// Books being downloaded, from 0 to 1.
+    @Published private(set) var downloading: [String: Double] = [:]
+    @Published private(set) var downloadError: String?
+    /// Goes up when read progress changes, so visible lists reload.
+    @Published private(set) var refresh = 0
+    @Published var openBook: Book?
+
+    let store: PageStore
+    let progress: ProgressSync
+    private(set) var client: KomgaClient?
+    private(set) var images: ImageLoader
+    private var downloadTasks: [String: Task<Void, Never>] = [:]
+    private var downloadQueue: [Book] = []
+
+    init() {
+        let files = FileManager.default
+        let caches = files.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? files.createDirectory(at: support, withIntermediateDirectories: true)
+        store = PageStore(cache: caches.appendingPathComponent("Pages"),
+                          downloads: support.appendingPathComponent("Downloads"))
+        progress = ProgressSync(file: support.appendingPathComponent("progress.json"))
+        images = ImageLoader(client: nil, store: store)
+        if let saved = ConfigStore.load() { use(saved) }
+        Task { await reloadDownloads() }
+    }
+
+    // MARK: Connection
+
+    private func use(_ config: ServerConfig) {
+        let client = KomgaClient(config: config)
+        self.config = config
+        self.client = client
+        images = ImageLoader(client: client, store: store)
+    }
+
+    /// Checks the details before saving them, so a typo never locks you out.
+    func signIn(_ config: ServerConfig) async throws {
+        try await KomgaClient(config: config).connect()
+        ConfigStore.save(config)
+        use(config)
+        await reload()
+    }
+
+    func signOut() {
+        for task in downloadTasks.values { task.cancel() }
+        downloadQueue = []
+        ConfigStore.delete()
+        config = nil
+        client = nil
+        libraries = []
+        images = ImageLoader(client: nil, store: store)
+    }
+
+    func reload() async {
+        guard let client else { return }
+        do {
+            libraries = try await client.libraries()
+            connectionError = nil
+            await progress.flush(using: client)
+            refresh += 1
+            await resumeDownloads()
+        } catch is CancellationError {
+        } catch {
+            connectionError = error.localizedDescription
+        }
+    }
+
+    func becameActive() {
+        Task { await reload() }
+    }
+
+    /// Asks iPadOS for a few extra seconds so the last page turn is not lost.
+    func flushInBackground() {
+        guard let client else { return }
+        let extraTime = BackgroundTime()
+        Task {
+            await progress.flush(using: client, checkServer: false)
+            extraTime.end()
+        }
+    }
+
+    // MARK: Read state
+
+    func progressChanged() { refresh += 1 }
+
+    func mark(_ book: Book, read: Bool) async {
+        guard let client else { return }
+        await progress.discard(book: book.id)
+        do {
+            if read {
+                try await client.setProgress(book: book.id, page: book.media.pagesCount, completed: true)
+            } else {
+                try await client.clearProgress(book: book.id)
+            }
+        } catch {
+            connectionError = error.localizedDescription
+        }
+        refresh += 1
+    }
+
+    func mark(_ series: Series, read: Bool) async {
+        guard let client else { return }
+        do {
+            try await client.setSeriesRead(series.id, read: read)
+        } catch {
+            connectionError = error.localizedDescription
+        }
+        refresh += 1
+    }
+
+    // MARK: Downloads
+
+    func isDownloaded(_ id: String) -> Bool { downloads.contains { $0.id == id && $0.completed } }
+
+    func reloadDownloads() async { downloads = await store.allDownloads() }
+
+    func download(_ book: Book) {
+        guard !isDownloaded(book.id), downloading[book.id] == nil, book.isReadable else { return }
+        downloading[book.id] = 0
+        downloadQueue.append(book)
+        startNextDownload()
+    }
+
+    func deleteDownload(_ id: String) {
+        downloadTasks[id]?.cancel()
+        downloadQueue.removeAll { $0.id == id }
+        downloading[id] = nil
+        Task {
+            await store.deleteDownload(id)
+            await reloadDownloads()
+        }
+    }
+
+    private func resumeDownloads() async {
+        await reloadDownloads()
+        for item in downloads where !item.completed { download(item.book) }
+    }
+
+    /// One book at a time, so the Pi stays responsive for reading.
+    private func startNextDownload() {
+        guard downloadTasks.isEmpty, !downloadQueue.isEmpty, let client else { return }
+        let book = downloadQueue.removeFirst()
+        downloadTasks[book.id] = Task {
+            do {
+                try await fetchAll(book, client)
+                downloadError = nil
+            } catch is CancellationError {
+            } catch {
+                // The pages already saved are kept; the next connection resumes.
+                if !Task.isCancelled { downloadError = "\(book.title): \(error.localizedDescription)" }
+            }
+            downloading[book.id] = nil
+            downloadTasks[book.id] = nil
+            await reloadDownloads()
+            startNextDownload()
+        }
+    }
+
+    private func fetchAll(_ book: Book, _ client: KomgaClient) async throws {
+        let store = self.store
+        let pages = try await client.pages(book: book.id)
+        var entry = PageStore.Download(book: book, pages: pages, completed: false)
+        try Task.checkCancellation()
+        try await store.save(entry)
+        await reloadDownloads()
+        if let cover = try? await client.thumbnail(.book(id: book.id, version: nil)) {
+            try? await store.savePage(cover, book: book.id, page: 0)
+        }
+        var done = 0
+        for start in stride(from: 0, to: pages.count, by: 3) {
+            try Task.checkCancellation()
+            let batch = pages[start..<min(start + 3, pages.count)]
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for page in batch {
+                    group.addTask {
+                        if await store.hasPage(book: book.id, page: page.number) { return }
+                        let data = try await client.pageImage(book: book.id, page: page.number)
+                        try await store.savePage(data, book: book.id, page: page.number)
+                    }
+                }
+                try await group.waitForAll()
+            }
+            done += batch.count
+            downloading[book.id] = Double(done) / Double(max(1, pages.count))
+        }
+        try Task.checkCancellation()
+        entry.completed = true
+        try await store.save(entry)
+    }
+}
+
+@MainActor
+private final class BackgroundTime {
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        identifier = UIApplication.shared.beginBackgroundTask { [weak self] in
+            Task { @MainActor in self?.end() }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}

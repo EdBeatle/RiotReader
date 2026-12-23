@@ -1,0 +1,40 @@
+import SwiftUI
+
+@main
+struct RiotReaderApp: App {
+    @StateObject private var model = AppModel()
+    @StateObject private var settings = ReaderSettings()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(model)
+                .environmentObject(settings)
+                .environment(\.theme, settings.themeName.theme)
+                .preferredColorScheme(settings.themeName.theme.isDark ? .dark : .light)
+                .tint(settings.themeName.theme.accent)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.flushInBackground() }
+            if phase == .active { model.becameActive() }
+        }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Group {
+            if model.config == nil {
+                SetupView()
+            } else {
+                MainView()
+            }
+        }
+        .fullScreenCover(item: $model.openBook) { book in
+            ReaderView(book: book, app: model)
+        }
+    }
+}
