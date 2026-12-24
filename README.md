@@ -59,11 +59,20 @@ In LiveContainer, if the file picker does nothing after you choose something, tu
 - For TorBox, sign in with your API key. The app only reads; it has no way to change or delete anything there.
 - Scroll mode works best with downloaded comics, because page sizes aren't known in advance.
 
+### Releases
+
+Shows when comics and manga volumes come out, by day. **Everything** lists a whole week; **Tracked** lists only the series you follow. The bell on any release, search result or series you own tracks it, and reminders can arrive at 9:00 on release day.
+
+- **Manga** dates come from [mangarelease.github.io](https://mangarelease.github.io), an open calendar of English editions. No account needed.
+- **Comics** come from [Metron](https://metron.cloud), which needs a free account and an API token.
+- Dates are for the United States and can change.
+- In LiveContainer, reminders may need **Fix Local Notification** turned on in the app's settings there.
+
 ## What syncs
 
 Page progress and read or unread marks go both ways with Komga. Anything done offline is sent the next time the app connects.
 
-Favorites, the reading list, finish dates and everything about local comics stay on the iPad. Deleting the app deletes them.
+Favorites, the reading list, finish dates, tracked series and everything about local comics stay on the iPad. Deleting the app deletes them.
 
 ## Where things are
 

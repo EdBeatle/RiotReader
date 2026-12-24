@@ -48,4 +48,6 @@ struct ConfigStore<Value: Codable> {
 enum Logins {
     static let komga = ConfigStore<ServerConfig>(account: "server")
     static let cloud = ConfigStore<CloudConfig>(account: "cloud")
+    /// An API token.
+    static let metron = ConfigStore<String>(account: "metron")
 }

@@ -77,6 +77,20 @@ actor ImageLoader {
         }
     }
 
+    /// A cover from the web, for the release calendar. Tiny images are
+    /// placeholders that some sites send when they have no cover.
+    func web(_ url: URL) async throws -> UIImage {
+        let store = self.store
+        return try await image(key: "web-\(url.absoluteString)") {
+            let data = try await Self.data(key: "web-\(url.absoluteString)", store: store) {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200, data.count > 1500 else { throw UnreadableImage() }
+                return data
+            }
+            return try Self.decode(data, longest: 300)
+        }
+    }
+
     // MARK: Steps
 
     /// Shares one task between a prefetch and the page that then needs it.

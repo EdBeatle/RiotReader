@@ -6,6 +6,7 @@ struct RiotReaderApp: App {
     @StateObject private var cloud: CloudModel
     @StateObject private var settings = ReaderSettings()
     @StateObject private var shelves = Shelves()
+    @StateObject private var releases = ReleaseModel()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -21,6 +22,7 @@ struct RiotReaderApp: App {
                 .environmentObject(cloud)
                 .environmentObject(settings)
                 .environmentObject(shelves)
+                .environmentObject(releases)
                 .environment(\.theme, settings.themeName.theme)
                 .preferredColorScheme(settings.themeName.theme.isDark ? .dark : .light)
                 .tint(settings.themeName.theme.accent)

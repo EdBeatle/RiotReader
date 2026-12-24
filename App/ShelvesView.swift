@@ -62,8 +62,17 @@ final class Shelves: ObservableObject {
 struct ShelfButtons: View {
     let item: SavedItem
     @EnvironmentObject private var shelves: Shelves
+    @EnvironmentObject private var releases: ReleaseModel
+
+    private var seriesName: String {
+        switch item {
+        case .series(let series): return series.title
+        case .book(let book): return book.seriesTitle ?? book.title
+        }
+    }
 
     var body: some View {
+        Button { releases.find(seriesName) } label: { Label("Track releases", systemImage: "bell") }
         Button { shelves.toggleFavorite(item) } label: {
             Label(shelves.isFavorite(item) ? "Remove from Favorites" : "Add to Favorites",
                   systemImage: shelves.isFavorite(item) ? "heart.slash" : "heart")

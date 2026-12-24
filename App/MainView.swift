@@ -5,11 +5,12 @@ enum Place: Hashable {
     case library(Library)
 }
 
-enum LibraryMode: String, CaseIterable { case komga = "Komga", local = "Local", cloud = "Cloud" }
+enum LibraryMode: String, CaseIterable { case komga = "Komga", local = "Local", cloud = "Cloud", releases = "Releases" }
 
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cloud: CloudModel
+    @EnvironmentObject private var releases: ReleaseModel
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("libraryMode") private var mode = LibraryMode.komga
@@ -29,9 +30,12 @@ struct MainView: View {
                 local
             case .cloud:
                 CloudView(path: $cloudPath)
+            case .releases:
+                NavigationStack { ReleasesView().background { Backdrop() } }
             }
         }
         .background { Backdrop() }
+        .sheet(isPresented: $releases.isSearching) { ReleaseSearch() }
     }
 
     private var hasCloud: Bool { cloud.config != nil }
@@ -52,7 +56,7 @@ struct MainView: View {
                     if mode == .cloud, cloudPath.isEmpty, hasCloud {
                         HStack { Spacer(); shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) } }
                     }
-                    modeSwitch.frame(width: 270)
+                    modeSwitch.frame(width: 340)
                 }
             }
         }
