@@ -63,8 +63,6 @@ struct BookCard: View {
     let book: Book
     var showsSeries = false
     @EnvironmentObject private var model: AppModel
-    @State private var dating = false
-    @State private var deleting = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -72,9 +70,9 @@ struct BookCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 CoverImage(item: .book(id: book.id, version: book.lastModified))
                     .opacity(book.isReadable ? 1 : 0.4)
-                    .overlay(alignment: .bottom) { progressBar }
-                    .overlay(alignment: .topTrailing) { badge }
-                if showsSeries, let series = book.seriesTitle {
+                    .overlay(alignment: .bottom) { ReadingBar(book: book) }
+                    .overlay(alignment: .topTrailing) { PlaceBadge(book: book) }
+                if showsSeries, let series = book.seriesLine {
                     Text(series).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                 }
                 Text(book.title).font(.subheadline.weight(.medium)).lineLimit(2)
@@ -87,6 +85,73 @@ struct BookCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(BookActions(book: book))
+    }
+
+    private var detail: String {
+        if book.isLocal {
+            let size = ByteCountFormatter.string(fromByteCount: book.sizeBytes ?? 0, countStyle: .file)
+            return "\(book.media.mediaType ?? "") · \(size)"
+        }
+        return book.isReadable ? "\(book.media.pagesCount) pages" : "Not a comic Komga can show"
+    }
+}
+
+/// How far a book has been read, along the bottom of its cover.
+struct ReadingBar: View {
+    let book: Book
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if book.fractionRead > 0 {
+            GeometryReader { area in
+                Rectangle().fill(theme.progress).frame(width: area.size.width * book.fractionRead)
+            }
+            .frame(height: 4)
+            .background(Color.black.opacity(0.4))
+        }
+    }
+}
+
+/// Shows whether a book is a local file or a Komga download.
+struct PlaceBadge: View {
+    let book: Book
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if let fraction = model.downloading[book.id] {
+            ProgressView(value: fraction)
+                .progressViewStyle(.circular)
+                .padding(6)
+                .background(.regularMaterial, in: Circle())
+                .padding(6)
+        } else if model.isDownloaded(book.id) {
+            mark("arrow.down.circle.fill", theme.accent, "Downloaded from Komga")
+        } else if book.isLocal {
+            mark("folder.circle.fill", theme.badge ?? theme.accent, "Local file")
+        }
+    }
+
+    private func mark(_ icon: String, _ color: Color, _ label: String) -> some View {
+        Image(systemName: icon)
+            .foregroundStyle(color)
+            .padding(3)
+            .background(theme.background, in: Circle())
+            .padding(6)
+            .accessibilityLabel(label)
+    }
+}
+
+/// The touch-and-hold menu of a book, wherever its cover appears.
+struct BookActions: ViewModifier {
+    let book: Book
+    @EnvironmentObject private var model: AppModel
+    @State private var dating = false
+    @State private var deleting = false
+
+    func body(content: Content) -> some View {
+        content
         .contextMenu {
             ShelfButtons(item: .book(book))
             Button { dating = true } label: { Label("Set date finished", systemImage: "calendar") }
@@ -107,48 +172,6 @@ struct BookCard: View {
         } message: {
             Text("This removes the copy Riot Reader imported. The file you imported it from isn't touched.")
         }
-    }
-
-    private var detail: String {
-        if book.isLocal {
-            let size = ByteCountFormatter.string(fromByteCount: book.sizeBytes ?? 0, countStyle: .file)
-            return "\(book.media.mediaType ?? "") · \(size)"
-        }
-        return book.isReadable ? "\(book.media.pagesCount) pages" : "Not a comic Komga can show"
-    }
-
-    @ViewBuilder private var progressBar: some View {
-        if book.fractionRead > 0 {
-            GeometryReader { area in
-                Rectangle().fill(theme.progress).frame(width: area.size.width * book.fractionRead)
-            }
-            .frame(height: 4)
-            .background(Color.black.opacity(0.4))
-            .clipShape(RoundedRectangle(cornerRadius: 2))
-        }
-    }
-
-    @ViewBuilder private var badge: some View {
-        if let fraction = model.downloading[book.id] {
-            ProgressView(value: fraction)
-                .progressViewStyle(.circular)
-                .padding(6)
-                .background(.regularMaterial, in: Circle())
-                .padding(6)
-        } else if model.isDownloaded(book.id) {
-            mark("arrow.down.circle.fill", "Downloaded from Komga")
-        } else if book.isLocal {
-            mark("folder.circle.fill", "Local file")
-        }
-    }
-
-    private func mark(_ icon: String, _ label: String) -> some View {
-        Image(systemName: icon)
-            .foregroundStyle(book.isLocal ? theme.badge ?? theme.accent : theme.accent)
-            .padding(3)
-            .background(theme.background, in: Circle())
-            .padding(6)
-            .accessibilityLabel(label)
     }
 }
 

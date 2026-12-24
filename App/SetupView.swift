@@ -13,7 +13,7 @@ struct SetupView: View {
     @State private var password = ""
     @State private var error: String?
     @State private var working = false
-    @AppStorage("withoutKomga") private var withoutKomga = false
+    @AppStorage("libraryMode") private var mode = LibraryMode.komga
 
     var body: some View {
         NavigationStack {
@@ -65,9 +65,9 @@ struct SetupView: View {
                     }
                 }
                 Section {
-                    Button("Continue without Komga") { withoutKomga = true }
+                    Button("Read local comics instead") { mode = .local }
                 } footer: {
-                    Text("Read comics stored on this iPad. You can connect later in Settings.")
+                    Text("Comics stored on this iPad are under Local at the top. You can connect to Komga any time.")
                 }
             }
             .scrollContentBackground(.hidden)

@@ -76,6 +76,9 @@ struct Book: Codable, Identifiable, Hashable, Sendable {
 
     var title: String { metadata.title.isEmpty ? name : metadata.title }
 
+    /// The series, unless it would only repeat the title.
+    var seriesLine: String? { seriesTitle == title ? nil : seriesTitle }
+
     /// Komga serves page images for comics and PDFs, but not for text EPUBs.
     var isReadable: Bool {
         if isLocal { return true }

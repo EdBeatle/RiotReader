@@ -8,6 +8,8 @@ struct PageLayout: Equatable {
     var spreads: [Spread]
     var direction: Direction
     var fit: FitMode
+    var autoSingle: FitMode
+    var autoWide: FitMode
     var background: UInt32
     var foreground: UInt32
     var tapZones: Bool
@@ -352,6 +354,8 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
     private let content = UIView()
     private var slots: [PageSlot] = []
     private var fit = FitMode.page
+    private var autoSingle = FitMode.width
+    private var autoWide = FitMode.height
     private var isReversed = false
     private var isVertical = false
     private var laidOutSize = CGSize.zero
@@ -387,6 +391,8 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
     func show(_ spread: Spread, layout: PageLayout, images: ImageLoader) {
         clear()
         fit = layout.fit
+        autoSingle = layout.autoSingle
+        autoWide = layout.autoWide
         isReversed = layout.direction == .rightToLeft
         isVertical = layout.direction == .vertical
         scroll.isScrollEnabled = !isVertical
@@ -417,11 +423,10 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         scroll.frame = contentView.bounds
         let aspect = slots.reduce(0) { $0 + $1.aspect }
         let height: CGFloat
-        switch isVertical ? FitMode.page : fit {
-        case .automatic:
-            // Portrait pages fill the width; wide ones, pairs included, fill the height.
-            height = aspect > 1 ? bounds.height : bounds.width / aspect
-        case .page: height = min(bounds.height, bounds.width / aspect)
+        // Two pages side by side count as wide.
+        let chosen = fit == .automatic ? (aspect > 1 ? autoWide : autoSingle) : fit
+        switch isVertical ? FitMode.page : chosen {
+        case .automatic, .page: height = min(bounds.height, bounds.width / aspect)
         case .width: height = bounds.width / aspect
         case .height: height = bounds.height
         }

@@ -26,16 +26,9 @@ struct RiotReaderApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
-    @AppStorage("withoutKomga") private var withoutKomga = false
 
     var body: some View {
-        Group {
-            if model.config == nil && !withoutKomga {
-                SetupView()
-            } else {
-                MainView()
-            }
-        }
+        MainView()
         .fullScreenCover(item: $model.openBook) { book in
             ReaderView(book: book, app: model)
         }

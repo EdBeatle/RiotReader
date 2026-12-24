@@ -41,21 +41,32 @@ actor ImageLoader {
     }
 
     func page(book: Book, number: Int) async throws -> UIImage {
-        let client = self.client, store = self.store, local = self.local
-        let key = "page-\(book.id)-\(book.lastModified ?? "")-\(number)"
-        return try await image(key: key) {
-            let data: Data
-            if book.isLocal {
-                data = try await local.pageData(book.id, number: number)
-            } else if let saved = await store.downloadedPage(book: book.id, page: number) {
-                data = saved
-            } else {
-                data = try await Self.data(key: key, store: store) {
-                    guard let client else { throw KomgaError.unreachable }
-                    return try await client.pageImage(book: book.id, page: number)
-                }
-            }
-            return try Self.decode(data, longest: 3400)
+        try await image(key: Self.key(book, number)) { [self] in
+            try Self.decode(try await original(book: book, number: number), longest: 3400)
+        }
+    }
+
+    /// Full resolution, for saving. Not kept in memory.
+    func fullPage(book: Book, number: Int) async throws -> UIImage {
+        try Self.decode(try await original(book: book, number: number), longest: 9000)
+    }
+
+    /// The page as Photos can store it: untouched if it is a JPEG or PNG.
+    func photoData(book: Book, number: Int) async throws -> Data? {
+        let data = try await original(book: book, number: number)
+        if data.starts(with: [0xFF, 0xD8]) || data.starts(with: [0x89, 0x50]) { return data }
+        return try Self.decode(data, longest: 9000).jpegData(compressionQuality: 0.95)
+    }
+
+    private static func key(_ book: Book, _ number: Int) -> String { "page-\(book.id)-\(book.lastModified ?? "")-\(number)" }
+
+    private func original(book: Book, number: Int) async throws -> Data {
+        if book.isLocal { return try await local.pageData(book.id, number: number) }
+        if let saved = await store.downloadedPage(book: book.id, page: number) { return saved }
+        let client = self.client
+        return try await Self.data(key: Self.key(book, number), store: store) {
+            guard let client else { throw KomgaError.unreachable }
+            return try await client.pageImage(book: book.id, page: number)
         }
     }
 

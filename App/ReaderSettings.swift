@@ -45,6 +45,9 @@ enum Direction: String, CaseIterable { case leftToRight, rightToLeft, vertical
 final class ReaderSettings: ObservableObject {
     @AppStorage("theme") var themeName = ThemeName.komgaDark
     @AppStorage("fitMode") var fit = FitMode.automatic
+    /// What automatic means for portrait pages, and for wide ones.
+    @AppStorage("autoSingle") var autoSingle = FitMode.width
+    @AppStorage("autoWide") var autoWide = FitMode.height
     @AppStorage("spreads") var spreads = SpreadMode.automatic
     @AppStorage("tapZones") var tapZones = true
     @AppStorage("scrollFirst") var scrollFirst = true

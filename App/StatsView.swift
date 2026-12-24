@@ -78,7 +78,7 @@ struct StatsView: View {
     private func row(_ book: Book, _ detail: String) -> some View {
         Button { dating = book } label: {
             ComicRow(cover: .book(id: book.id, version: book.lastModified), title: book.title,
-                     detail: [book.seriesTitle, detail].compactMap { $0 }.joined(separator: " · "))
+                     detail: [book.seriesLine, detail].compactMap { $0 }.joined(separator: " · "))
         }
     }
 
@@ -138,7 +138,7 @@ struct FinishDateSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    ComicRow(cover: .book(id: book.id, version: book.lastModified), title: book.title, detail: book.seriesTitle ?? "")
+                    ComicRow(cover: .book(id: book.id, version: book.lastModified), title: book.title, detail: book.seriesLine ?? "")
                     DatePicker("Date finished", selection: $date, in: ...Date(), displayedComponents: .date)
                         .datePickerStyle(.graphical)
                 }

@@ -10,6 +10,7 @@ struct ReaderView: View {
     @State private var showsOptions = false
     @State private var scrubbing: Double?
     @State private var dating = false
+    @State private var snipping = false
     @StateObject private var screen = ScreenBrightness()
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var shelves: Shelves
@@ -37,6 +38,13 @@ struct ReaderView: View {
         .overlay(alignment: .top) { if showsControls || reader.spreads.isEmpty { topBar } }
         .overlay(alignment: .bottom) { if showsControls && !reader.pages.isEmpty { bottomBar } }
         .overlay { if reader.atEnd { endCard } }
+        .overlay {
+            if snipping, reader.spreads.indices.contains(reader.index) {
+                let pages = reader.spreads[reader.index].pages
+                SnippetView(book: reader.book, pages: reader.direction == .rightToLeft ? pages.reversed() : pages,
+                            images: reader.images) { snipping = false }
+            }
+        }
         .overlay { if screen.isShowing { BrightnessBadge(level: screen.level) } }
         .onChange(of: scenePhase) { _, phase in phase == .active ? screen.resume() : screen.pause() }
         .sheet(isPresented: $dating) { FinishDateSheet(book: reader.book) }
@@ -63,6 +71,7 @@ struct ReaderView: View {
         PageScroller(
             layout: PageLayout(book: reader.book, pages: reader.pages, spreads: reader.spreads,
                                direction: reader.direction, fit: settings.fit,
+                               autoSingle: settings.autoSingle, autoWide: settings.autoWide,
                                background: theme.pageHex, foreground: theme.secondaryHex,
                                tapZones: settings.tapZones, scrollFirst: settings.scrollFirst, animated: settings.animateTurns),
             index: reader.index,
@@ -83,11 +92,14 @@ struct ReaderView: View {
                 .frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(reader.book.title).font(.headline).lineLimit(1)
-                if let series = reader.book.seriesTitle {
+                if let series = reader.book.seriesLine {
                     Text(series).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                 }
             }
             Spacer()
+            Button { snipping = true } label: { Label("Save page or panel", systemImage: "crop").labelStyle(.iconOnly) }
+                .frame(width: 44, height: 44)
+                .disabled(reader.spreads.isEmpty)
             Button { showsOptions = true } label: { Label("Reading options", systemImage: "line.3.horizontal").labelStyle(.iconOnly) }
                 .frame(width: 44, height: 44)
                 .popover(isPresented: $showsOptions) {

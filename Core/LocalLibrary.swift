@@ -165,11 +165,12 @@ actor LocalLibrary {
     private func comic(_ id: String) -> LocalComic? { found.first { $0.id == id } }
     func book(_ id: String) -> Book? { comics().first { $0.id == id }?.book }
 
+    /// The next number in the same series, wherever its file is.
     func nextBook(after id: String) -> Book? {
         guard let current = comic(id) else { return nil }
-        let siblings = comics().filter { $0.source == current.source && $0.folder == current.folder }
-        guard let index = siblings.firstIndex(where: { $0.id == id }), index + 1 < siblings.count else { return nil }
-        return siblings[index + 1].book
+        let series = comics().map(\.book).filter { $0.seriesId == current.book.seriesId }.sorted(by: ComicGroup.inOrder)
+        guard let index = series.firstIndex(where: { $0.id == id }), index + 1 < series.count else { return nil }
+        return series[index + 1]
     }
 
     private struct File: Sendable { let url: URL; let folder: [String]; let size: Int64; let date: Date? }
@@ -190,13 +191,13 @@ actor LocalLibrary {
     }
 
     private func makeBook(id: String, source: LocalSource, file: File) -> Book {
-        let place = ([source.id] + file.folder).joined(separator: "/")
-        return Book(id: id, seriesId: Self.localPrefix + "folder-" + Self.hash(place),
-                    seriesTitle: file.folder.last ?? source.name, libraryId: source.id,
-                    name: file.url.deletingPathExtension().lastPathComponent, sizeBytes: file.size,
+        let raw = file.url.deletingPathExtension().lastPathComponent
+        let name = ComicName(file: raw, folder: file.folder.last ?? source.name)
+        return Book(id: id, seriesId: Self.localPrefix + "series-" + Self.hash(ComicName.key(name.series)),
+                    seriesTitle: name.series, libraryId: source.id, name: raw, sizeBytes: file.size,
                     lastModified: file.date.map { "\(Int($0.timeIntervalSince1970))" },
                     media: media(id, type: file.url.pathExtension.uppercased()),
-                    metadata: BookMetadata(title: "", number: nil, summary: nil, releaseDate: nil),
+                    metadata: BookMetadata(title: name.title, number: name.number, summary: nil, releaseDate: nil),
                     readProgress: saved.progress[id])
     }
 

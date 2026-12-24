@@ -33,6 +33,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Riot Reader connects to the Komga server on your network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Riot Reader saves the pages and panels you choose.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

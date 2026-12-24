@@ -1,65 +1,152 @@
 import SwiftUI
 
 enum Place: Hashable {
-    case home, search, readingList, favorites, stats, device, settings
+    case home, search, readingList, favorites, stats, settings
     case library(Library)
 }
+
+enum LibraryMode: String, CaseIterable { case komga = "Komga", local = "Local" }
 
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var width
+    @AppStorage("libraryMode") private var mode = LibraryMode.komga
     @State private var place: Place? = .home
     @State private var path = NavigationPath()
+    @State private var localPath = NavigationPath()
+    @State private var localSearch = ""
 
     var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            switch mode {
+            case .komga:
+                if model.config == nil { SetupView() } else { komga }
+            case .local:
+                local
+            }
+        }
+        .background { Backdrop() }
+    }
+
+    // MARK: Top bar
+
+    @ViewBuilder private var topBar: some View {
+        let showsTools = mode == .local && localPath.isEmpty
+        Group {
+            if width == .compact {
+                VStack(spacing: 4) {
+                    modeSwitch
+                    if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
+                }
+            } else {
+                ZStack {
+                    if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
+                    modeSwitch.frame(width: 220)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .frame(minHeight: 48)
+    }
+
+    private var modeSwitch: some View {
+        Picker("Library", selection: $mode) {
+            ForEach(LibraryMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private var localButtons: some View {
+        HStack(spacing: 2) {
+            AddMenu()
+            shortcut("Reading List", "bookmark", .readingList)
+            shortcut("Favorites", "heart", .favorites)
+            shortcut("Stats", "chart.bar", .stats)
+            shortcut("Settings", "gearshape", .settings)
+        }
+    }
+
+    private func shortcut(_ title: String, _ icon: String, _ place: Place) -> some View {
+        Button { localPath.append(place) } label: {
+            Label(title, systemImage: icon).labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
+        }
+    }
+
+    // MARK: Libraries
+
+    private var local: some View {
+        NavigationStack(path: $localPath) {
+            LocalView(search: localSearch)
+                .background { Backdrop() }
+                .toolbar(.hidden, for: .navigationBar)
+                .modifier(Destinations())
+        }
+    }
+
+    private var komga: some View {
         NavigationSplitView {
             List(selection: $place) {
-                Label("Home", systemImage: "house").tag(Place.home)
-                Label("Search", systemImage: "magnifyingglass").tag(Place.search)
-                Label("Reading List", systemImage: "bookmark").tag(Place.readingList)
-                Label("Favorites", systemImage: "heart").tag(Place.favorites)
-                Label("Stats", systemImage: "chart.bar").tag(Place.stats)
-                Label("On This iPad", systemImage: "ipad").tag(Place.device)
-                if model.config != nil {
-                    Section("Komga") {
-                        ForEach(model.libraries) { library in
-                            Label(library.name, systemImage: "books.vertical").tag(Place.library(library))
-                        }
-                    }
+                row("Home", "house", .home)
+                row("Search", "magnifyingglass", .search)
+                row("Reading List", "bookmark", .readingList)
+                row("Favorites", "heart", .favorites)
+                row("Stats", "chart.bar", .stats)
+                Section("Libraries") {
+                    ForEach(model.libraries) { row($0.name, "books.vertical", .library($0)) }
                 }
-                Section {
-                    Label("Settings", systemImage: "gearshape").tag(Place.settings)
-                }
+                Section { row("Settings", "gearshape", .settings) }
             }
             .scrollContentBackground(.hidden)
             .background(theme.surface)
             .navigationTitle("Riot Reader")
         } detail: {
             NavigationStack(path: $path) {
-                detail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background { Backdrop() }
-                    .navigationDestination(for: Series.self) { SeriesView(series: $0) }
-                    .navigationDestination(for: SeriesCollection.self) { CollectionView(collection: $0) }
-                    .navigationDestination(for: FolderNode.self) { FolderView(folder: $0) }
-                    .navigationDestination(for: LocalFolder.self) { LocalFolderView(folder: $0) }
+                PlaceView(place: place ?? .home).modifier(Destinations())
             }
         }
         .onChange(of: place) { path = NavigationPath() }
         .task { if model.libraries.isEmpty { await model.reload() } }
     }
 
-    @ViewBuilder private var detail: some View {
-        switch place ?? .home {
-        case .home: HomeView()
-        case .search: SearchView()
-        case .readingList: ReadingListView()
-        case .favorites: FavoritesView()
-        case .stats: StatsView()
-        case .device: DeviceView()
-        case .settings: SettingsView()
-        case .library(let library): LibraryView(library: library).id(library.id)
+    /// Coloured by hand, because the sidebar ignores the theme's tint.
+    private func row(_ title: String, _ icon: String, _ target: Place) -> some View {
+        Label(title, systemImage: icon)
+            .foregroundStyle(place == target ? theme.accent : theme.text)
+            .tag(target)
+    }
+}
+
+struct PlaceView: View {
+    let place: Place
+
+    var body: some View {
+        Group {
+            switch place {
+            case .home: HomeView()
+            case .search: SearchView()
+            case .readingList: ReadingListView()
+            case .favorites: FavoritesView()
+            case .stats: StatsView()
+            case .settings: SettingsView()
+            case .library(let library): LibraryView(library: library).id(library.id)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Backdrop() }
+    }
+}
+
+/// Every screen that can be opened from a list, for both libraries.
+struct Destinations: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(for: Place.self) { PlaceView(place: $0) }
+            .navigationDestination(for: Series.self) { SeriesView(series: $0) }
+            .navigationDestination(for: SeriesCollection.self) { CollectionView(collection: $0) }
+            .navigationDestination(for: FolderNode.self) { FolderView(folder: $0) }
     }
 }
 
@@ -83,10 +170,8 @@ struct HomeView: View {
         }
         .overlay {
             if reading.isEmpty && onDeck.isEmpty && latest.isEmpty {
-                if model.config == nil {
-                    Notice(title: "Nothing in progress", icon: "book", message: "Open a comic from On This iPad and it will wait for you here.")
-                } else if let problem = error ?? model.connectionError {
-                    Notice(title: "Not connected", icon: "wifi.slash", message: problem + "\n\nYour local comics and downloads still work.") {
+                if let problem = error ?? model.connectionError {
+                    Notice(title: "Not connected", icon: "wifi.slash", message: problem + "\n\nLocal comics and downloads still work: switch to Local at the top.") {
                         Task { await model.reload() }
                     }
                 } else if loaded {
@@ -99,7 +184,6 @@ struct HomeView: View {
         .navigationTitle("Home")
         .refreshable { await model.reload() }
         .task(id: model.refresh) { await load() }
-        .onChange(of: model.comics) { reading = merged(reading.filter { !$0.isLocal }) }
     }
 
     @ViewBuilder private func shelf(_ title: String, _ books: [Book]) -> some View {
@@ -116,25 +200,14 @@ struct HomeView: View {
         }
     }
 
-    private var localReading: [Book] {
-        model.comics.map(\.book).filter { $0.readProgress?.completed == false }
-    }
-
-    /// Komga and local comics together, latest first.
-    private func merged(_ books: [Book]) -> [Book] {
-        func date(_ book: Book) -> Date { book.readProgress?.lastModified.flatMap(ProgressSync.date(from:)) ?? .distantPast }
-        return (books + localReading).sorted { date($0) > date($1) }
-    }
-
     private func load() async {
-        reading = merged(reading.filter { !$0.isLocal })
         guard let client = model.client else { return }
         do {
             async let a = client.books(filter: .inProgress, sort: "readProgress.readDate,desc", size: 20)
             async let b = client.onDeck()
             async let c = client.books(sort: "createdDate,desc", size: 20)
             let (one, two, three) = try await (a, b, c)
-            reading = merged(one.content)
+            reading = one.content
             onDeck = two
             latest = three.content
             error = nil
@@ -192,9 +265,8 @@ struct SearchView: View {
 
     private func search() async {
         let query = text.trimmingCharacters(in: .whitespaces)
-        let local = model.comics.map(\.book).filter { $0.title.localizedCaseInsensitiveContains(query) }
         guard let client = model.client, !query.isEmpty else {
-            series = []; books = local; finished = query; error = nil
+            series = []; books = []; finished = ""; error = nil
             return
         }
         do {
@@ -203,15 +275,12 @@ struct SearchView: View {
             async let b = client.books(search: query, size: 30)
             let (one, two) = try await (a, b)
             series = one.content
-            books = local + two.content
+            books = two.content
             finished = query
             error = nil
         } catch is CancellationError {
         } catch {
-            series = []
-            books = local
-            finished = query
-            if local.isEmpty { self.error = error.localizedDescription }
+            self.error = error.localizedDescription
         }
     }
 }

@@ -30,16 +30,19 @@ The Folders tab needs a key from an admin account, because Komga hides folder pa
 | Tap the middle | Show the controls |
 | Double-tap the middle, or pinch | Zoom |
 | Drag two fingers up or down | Change the brightness |
+| The crop button, next to reading options | Save the page, or a panel you drag around, to Photos |
 | Arrow keys or space | Turn the page |
 | Touch and hold a cover | Download, or mark as read |
 
-**Automatic fit** makes portrait pages fill the width, and wide pages (including two-page spreads) fill the height. When part of a page is off screen, a tap shows the rest before turning. Both can be changed.
+**Automatic fit** makes portrait pages fill the width, and wide pages (including two-page spreads) fill the height. When part of a page is off screen, a tap shows the rest before turning. All of this can be changed in Settings.
 
 Downloads run while the app is open and resume where they stopped.
 
-## Comics on the iPad
+## Komga and Local
 
-**On This iPad** shows local files and Komga downloads, each with its own badge. Use **+** to add comics:
+The switch at the top moves between your Komga libraries and the comics on the iPad.
+
+Local comics are grouped into series from their file names: `Bleach 3-in-1 Edition v10 (2015) (Digital).cbr` becomes number 10 of *Bleach 3-in-1 Edition*. Files called just `001` take their folder's name. The menu at the top left can group by folder instead, or show only local files or only Komga downloads; each has its own badge. Use **+** to add comics:
 
 - **A folder** is linked: its comics are read where they are, subfolders included, and nothing is copied or changed.
 - **A file** is copied into the app.

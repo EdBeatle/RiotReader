@@ -142,7 +142,7 @@ struct ReadingListView: View {
         case .book(let book):
             Button { if book.isReadable { model.openBook = book } } label: {
                 ComicRow(cover: .book(id: book.id, version: book.lastModified), title: book.title,
-                         detail: [book.seriesTitle, state(of: book)].compactMap { $0 }.joined(separator: " · "))
+                         detail: [book.seriesLine, state(of: book)].compactMap { $0 }.joined(separator: " · "))
             }
         }
     }
