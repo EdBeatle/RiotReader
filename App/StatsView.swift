@@ -11,7 +11,8 @@ struct StatsView: View {
     @State private var error: String?
 
     private var dated: [FinishedComic] { shelves.data.finished.values.sorted { ($1.day, $0.book.title) < ($0.day, $1.book.title) } }
-    private var undated: [Book] { read.filter { shelves.data.finished[$0.id] == nil } }
+    private var undated: [Book] { (localRead + read).filter { shelves.data.finished[$0.id] == nil } }
+    private var localRead: [Book] { model.comics.map(\.book).filter { $0.readProgress?.completed == true } }
     private var years: [Int] { Set(dated.map(\.day.year) + [Day(Date()).year]).sorted(by: >) }
 
     var body: some View {
@@ -51,7 +52,7 @@ struct StatsView: View {
                 } header: {
                     Text("No date yet (\(undated.count))")
                 } footer: {
-                    Text("Marked as read in Komga. They count toward your total, and toward a year once you add a date.")
+                    Text("Marked as read. They count toward your total, and toward a year once you add a date.")
                 }
                 .listRowBackground(theme.surface)
             }

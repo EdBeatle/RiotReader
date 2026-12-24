@@ -1,4 +1,3 @@
-import CoreImage
 import ImageIO
 import UIKit
 
@@ -10,22 +9,26 @@ actor ImageLoader {
 
     private let client: KomgaClient?
     private let store: PageStore
+    private let local: LocalLibrary
     private let memory = NSCache<NSString, UIImage>()
     private var running: [String: Task<UIImage, Error>] = [:]
-    private static let context = CIContext(options: [
-        .cacheIntermediates: false,
-        .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB) as Any,
-    ])
-
-    init(client: KomgaClient?, store: PageStore) {
+    init(client: KomgaClient?, store: PageStore, local: LocalLibrary) {
         self.client = client
         self.store = store
+        self.local = local
         memory.totalCostLimit = 350_000_000
     }
 
     func cover(_ item: ThumbnailItem) async throws -> UIImage {
-        let client = self.client, store = self.store
+        let client = self.client, store = self.store, local = self.local
         return try await image(key: item.cacheKey) {
+            if let (book, page) = item.localPage {
+                if let saved = await store.cached(item.cacheKey) { return try Self.decode(saved, longest: 900) }
+                let image = try Self.decode(try await local.pageData(book, number: page), longest: 700)
+                // Keep a small copy: opening the comic again for its cover is slow.
+                if let small = image.jpegData(compressionQuality: 0.85) { await store.cache(small, key: item.cacheKey) }
+                return image
+            }
             if case .book(let id, _) = item, let saved = await store.downloadedPage(book: id, page: 0) {
                 return try Self.decode(saved, longest: 900)
             }
@@ -37,12 +40,14 @@ actor ImageLoader {
         }
     }
 
-    func page(book: Book, number: Int, brightness: Double) async throws -> UIImage {
-        let client = self.client, store = self.store
+    func page(book: Book, number: Int) async throws -> UIImage {
+        let client = self.client, store = self.store, local = self.local
         let key = "page-\(book.id)-\(book.lastModified ?? "")-\(number)"
-        return try await image(key: "\(key)-\(brightness)") {
+        return try await image(key: key) {
             let data: Data
-            if let saved = await store.downloadedPage(book: book.id, page: number) {
+            if book.isLocal {
+                data = try await local.pageData(book.id, number: number)
+            } else if let saved = await store.downloadedPage(book: book.id, page: number) {
                 data = saved
             } else {
                 data = try await Self.data(key: key, store: store) {
@@ -50,7 +55,7 @@ actor ImageLoader {
                     return try await client.pageImage(book: book.id, page: number)
                 }
             }
-            return Self.brighten(try Self.decode(data, longest: 3400), by: brightness)
+            return try Self.decode(data, longest: 3400)
         }
     }
 
@@ -96,16 +101,5 @@ actor ImageLoader {
             throw UnreadableImage()
         }
         return UIImage(cgImage: image)
-    }
-
-    private static func brighten(_ image: UIImage, by amount: Double) -> UIImage {
-        guard amount != 0, let original = image.cgImage else { return image }
-        let result = CIImage(cgImage: original)
-            .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: amount])
-        let space = CGColorSpace(name: CGColorSpace.sRGB)
-        guard let output = context.createCGImage(result, from: result.extent, format: .RGBA8, colorSpace: space) else {
-            return image
-        }
-        return UIImage(cgImage: output)
     }
 }

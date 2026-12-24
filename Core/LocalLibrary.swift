@@ -1,0 +1,291 @@
+import Foundation
+
+/// A folder the app reads comics from. Without a bookmark it is the app's own
+/// folder of imported files.
+struct LocalSource: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    var name: String
+    var bookmark: Data?
+
+    static let imported = LocalSource(id: "imported", name: "Imported", bookmark: nil)
+    var isImported: Bool { id == Self.imported.id }
+}
+
+struct LocalComic: Hashable, Identifiable, Sendable {
+    let book: Book
+    let source: String
+    /// Folders between the source and the file.
+    let folder: [String]
+    let url: URL
+    var id: String { book.id }
+}
+
+/// Comics stored on the iPad. Their progress stays here, since Komga has never
+/// heard of them.
+actor LocalLibrary {
+    private struct Saved: Codable {
+        var sources: [LocalSource] = []
+        var pages: [String: [IndexedPage]] = [:]
+        var progress: [String: ReadProgress] = [:]
+    }
+
+    private let file: URL
+    private let importFolder: URL
+    private var saved: Saved
+    private var roots: [String: URL] = [:]
+    private var found: [LocalComic] = []
+    private var open: [(id: String, comic: ComicFile)] = []
+
+    init(file: URL, importFolder: URL) {
+        self.file = file
+        self.importFolder = importFolder
+        saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+        try? FileManager.default.createDirectory(at: importFolder, withIntermediateDirectories: true)
+    }
+
+    private func save() { try? JSONEncoder().encode(saved).write(to: file, options: .atomic) }
+
+    // MARK: Sources
+
+    var sources: [LocalSource] { saved.sources }
+    /// Linked folders that can't be reached, e.g. because their app was removed.
+    func unreachable() -> Set<String> { Set(saved.sources.map(\.id)).subtracting(roots.keys) }
+
+    enum Added: Sendable { case linked, imported(Int) }
+
+    /// Takes whatever the file picker returns: folders are read where they are,
+    /// single files are copied in.
+    func add(_ url: URL) throws -> Added {
+        let access = Self.beginAccess(url)
+        defer { if access { Self.endAccess(url) } }
+        let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        guard isFolder else {
+            try importFile(url)
+            return .imported(1)
+        }
+        // Some pickers (LiveContainer's older fix) hand over a temporary copy of
+        // the folder, which will vanish. Keep those files instead of linking.
+        if url.path.contains("/tmp/") || url.path.contains("-Inbox/") {
+            let files = Self.files(in: url)
+            for file in files {
+                let folder = ([url.lastPathComponent] + file.folder).reduce(importFolder) { $0.appendingPathComponent($1) }
+                try importFile(file.url, into: folder)
+            }
+            return .imported(files.count)
+        }
+        try link(folder: url)
+        return .linked
+    }
+
+    private func link(folder: URL) throws {
+        _ = Self.beginAccess(folder)
+        let bookmark = try Self.bookmark(for: folder)
+        if let known = saved.sources.firstIndex(where: { roots[$0.id]?.standardizedFileURL == folder.standardizedFileURL }) {
+            saved.sources[known].bookmark = bookmark
+        } else {
+            let source = LocalSource(id: UUID().uuidString, name: folder.lastPathComponent, bookmark: bookmark)
+            saved.sources.append(source)
+            roots[source.id] = folder
+        }
+        save()
+    }
+
+    /// Forgets the folder. Its files are left alone.
+    func unlink(_ id: String) {
+        roots[id] = nil
+        saved.sources.removeAll { $0.id == id }
+        found.removeAll { $0.source == id }
+        save()
+    }
+
+    /// Copies a file into the app. A file that is already there is left as is.
+    private func importFile(_ url: URL, into folder: URL? = nil) throws {
+        let folder = folder ?? importFolder
+        guard ComicFile.extensions.contains(url.pathExtension.lowercased()) else { throw ComicFileError.unreadable("not a comic file") }
+        let name = url.deletingPathExtension().lastPathComponent
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var target = folder.appendingPathComponent(url.lastPathComponent)
+        var number = 2
+        while FileManager.default.fileExists(atPath: target.path) {
+            if Self.size(of: target) == Self.size(of: url) { return }
+            target = folder.appendingPathComponent("\(name) \(number).\(url.pathExtension)")
+            number += 1
+        }
+        try FileManager.default.copyItem(at: url, to: target)
+    }
+
+    /// Deletes an imported file. Files in linked folders are never touched.
+    func deleteImported(_ id: String) throws {
+        guard let comic = comic(id), comic.source == LocalSource.imported.id else { return }
+        try FileManager.default.removeItem(at: comic.url)
+        found.removeAll { $0.id == id }
+        open.removeAll { $0.id == id }
+    }
+
+    // MARK: Scanning
+
+    func scan() async -> [LocalComic] {
+        for source in saved.sources where roots[source.id] == nil {
+            guard let bookmark = source.bookmark, let (url, stale) = Self.resolve(bookmark) else { continue }
+            _ = Self.beginAccess(url)
+            roots[source.id] = url
+            if stale, let fresh = try? Self.bookmark(for: url),
+               let index = saved.sources.firstIndex(where: { $0.id == source.id }) {
+                saved.sources[index].bookmark = fresh
+                save()
+            }
+        }
+        var places = [(LocalSource.imported, importFolder)]
+        places += saved.sources.compactMap { source in roots[source.id].map { (source, $0) } }
+        let list = places
+        let files = await Task.detached(priority: .utility) {
+            list.flatMap { source, root in Self.files(in: root).map { (source, $0) } }
+        }.value
+        var seen: Set<String> = []
+        found = files.compactMap { source, file in
+            let id = Self.identifier(name: file.url.lastPathComponent, size: file.size)
+            // The same file in two places is one comic with one bookmark.
+            guard seen.insert(id).inserted else { return nil }
+            return LocalComic(book: makeBook(id: id, source: source, file: file), source: source.id, folder: file.folder, url: file.url)
+        }
+        return found
+    }
+
+    /// The last scan, with current page counts and progress.
+    func comics() -> [LocalComic] {
+        found = found.map { comic in
+            var book = comic.book
+            book.media = media(comic.id, type: book.media.mediaType)
+            book.readProgress = saved.progress[comic.id]
+            return LocalComic(book: book, source: comic.source, folder: comic.folder, url: comic.url)
+        }
+        return found
+    }
+
+    private func comic(_ id: String) -> LocalComic? { found.first { $0.id == id } }
+    func book(_ id: String) -> Book? { comics().first { $0.id == id }?.book }
+
+    func nextBook(after id: String) -> Book? {
+        guard let current = comic(id) else { return nil }
+        let siblings = comics().filter { $0.source == current.source && $0.folder == current.folder }
+        guard let index = siblings.firstIndex(where: { $0.id == id }), index + 1 < siblings.count else { return nil }
+        return siblings[index + 1].book
+    }
+
+    private struct File: Sendable { let url: URL; let folder: [String]; let size: Int64; let date: Date? }
+
+    private static func files(in root: URL, folder: [String] = []) -> [File] {
+        guard folder.count < 12 else { return [] }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let items = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys),
+                                                                  options: [.skipsHiddenFiles, .skipsPackageDescendants])) ?? []
+        return items
+            .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: [.numeric, .caseInsensitive]) == .orderedAscending }
+            .flatMap { url -> [File] in
+                let values = try? url.resourceValues(forKeys: keys)
+                if values?.isDirectory == true { return files(in: url, folder: folder + [url.lastPathComponent]) }
+                guard ComicFile.extensions.contains(url.pathExtension.lowercased()) else { return [] }
+                return [File(url: url, folder: folder, size: Int64(values?.fileSize ?? 0), date: values?.contentModificationDate)]
+            }
+    }
+
+    private func makeBook(id: String, source: LocalSource, file: File) -> Book {
+        let place = ([source.id] + file.folder).joined(separator: "/")
+        return Book(id: id, seriesId: Self.localPrefix + "folder-" + Self.hash(place),
+                    seriesTitle: file.folder.last ?? source.name, libraryId: source.id,
+                    name: file.url.deletingPathExtension().lastPathComponent, sizeBytes: file.size,
+                    lastModified: file.date.map { "\(Int($0.timeIntervalSince1970))" },
+                    media: media(id, type: file.url.pathExtension.uppercased()),
+                    metadata: BookMetadata(title: "", number: nil, summary: nil, releaseDate: nil),
+                    readProgress: saved.progress[id])
+    }
+
+    private func media(_ id: String, type: String?) -> Media {
+        Media(status: nil, mediaType: type, mediaProfile: nil, pagesCount: saved.pages[id]?.count ?? 0, epubDivinaCompatible: nil)
+    }
+
+    // MARK: Reading
+
+    /// Lists the pages, opening the file only the first time.
+    func pages(_ id: String) async throws -> [BookPage] {
+        try await index(id).enumerated().map { offset, page in
+            BookPage(number: offset + 1, mediaType: nil, width: page.width, height: page.height)
+        }
+    }
+
+    private func index(_ id: String) async throws -> [IndexedPage] {
+        if let known = saved.pages[id] { return known }
+        let pages = try await comicFile(id).index()
+        saved.pages[id] = pages
+        save()
+        return pages
+    }
+
+    func pageData(_ id: String, number: Int) async throws -> Data {
+        let pages = try await index(id)
+        guard pages.indices.contains(number - 1) else { throw ComicFileError.missing }
+        return try await comicFile(id).data(for: pages[number - 1])
+    }
+
+    private func comicFile(_ id: String) throws -> ComicFile {
+        if let ready = open.first(where: { $0.id == id }) { return ready.comic }
+        guard let comic = comic(id) else { throw ComicFileError.missing }
+        let file = ComicFile(url: comic.url)
+        open.append((id, file))
+        if open.count > 4 { open.removeFirst() }
+        return file
+    }
+
+    // MARK: Progress
+
+    func progress(_ id: String) -> ReadProgress? { saved.progress[id] }
+
+    func setProgress(_ id: String, page: Int, completed: Bool) {
+        saved.progress[id] = ReadProgress(page: page, completed: completed, lastModified: ISO8601DateFormatter().string(from: Date()))
+        save()
+    }
+
+    func clearProgress(_ id: String) {
+        saved.progress[id] = nil
+        save()
+    }
+
+    // MARK: Identity and access
+
+    static let localPrefix = "local-"
+
+    /// Built from the name and size, so progress survives moving the file to
+    /// another folder or linking its folder again.
+    static func identifier(name: String, size: Int64) -> String { localPrefix + hash("\(name)|\(size)") }
+
+    private static func hash(_ text: String) -> String {
+        var value: UInt64 = 0xcbf29ce484222325          // FNV-1a: stable between launches, unlike hashValue
+        for byte in text.precomposedStringWithCanonicalMapping.utf8 { value = (value ^ UInt64(byte)) &* 0x100000001b3 }
+        return String(value, radix: 16)
+    }
+
+    private static func size(of url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? -1 }
+
+    #if os(Linux)
+    private static func beginAccess(_ url: URL) -> Bool { false }
+    private static func endAccess(_ url: URL) {}
+    private static func bookmark(for url: URL) throws -> Data { Data(url.path.utf8) }
+    private static func resolve(_ data: Data) -> (URL, Bool)? {
+        let url = URL(fileURLWithPath: String(decoding: data, as: UTF8.self))
+        return FileManager.default.fileExists(atPath: url.path) ? (url, false) : nil
+    }
+    #else
+    private static func beginAccess(_ url: URL) -> Bool { url.startAccessingSecurityScopedResource() }
+    private static func endAccess(_ url: URL) { url.stopAccessingSecurityScopedResource() }
+    private static func bookmark(for url: URL) throws -> Data { try url.bookmarkData() }
+    private static func resolve(_ data: Data) -> (URL, Bool)? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else { return nil }
+        return (url, stale)
+    }
+    #endif
+}
+
+extension Book {
+    var isLocal: Bool { id.hasPrefix(LocalLibrary.localPrefix) }
+}

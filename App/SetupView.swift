@@ -13,6 +13,7 @@ struct SetupView: View {
     @State private var password = ""
     @State private var error: String?
     @State private var working = false
+    @AppStorage("withoutKomga") private var withoutKomga = false
 
     var body: some View {
         NavigationStack {
@@ -62,6 +63,11 @@ struct SetupView: View {
                     if let error {
                         Text(error).foregroundStyle(.red)
                     }
+                }
+                Section {
+                    Button("Continue without Komga") { withoutKomga = true }
+                } footer: {
+                    Text("Read comics stored on this iPad. You can connect later in Settings.")
                 }
             }
             .scrollContentBackground(.hidden)

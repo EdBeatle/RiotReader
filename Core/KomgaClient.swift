@@ -276,6 +276,15 @@ enum ThumbnailItem: Hashable, Sendable {
         }
     }
 
+    /// The book and page to draw this from, for comics Komga doesn't have.
+    var localPage: (book: String, page: Int)? {
+        switch self {
+        case .book(let id, _) where id.hasPrefix(LocalLibrary.localPrefix): return (id, 1)
+        case .page(let id, let number) where id.hasPrefix(LocalLibrary.localPrefix): return (id, number)
+        default: return nil
+        }
+    }
+
     /// Changes when Komga updates the item, so new covers replace old ones.
     var cacheKey: String {
         switch self {

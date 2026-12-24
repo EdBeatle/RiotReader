@@ -33,9 +33,12 @@ final class Shelves: ObservableObject {
     }
 
     /// Picks up new covers, titles and read states for what's on the shelves.
-    func refresh(using client: KomgaClient?) async {
-        guard let client else { return }
-        let items = Array(Set(data.favorites + data.readingList))
+    func refresh(using model: AppModel) async {
+        let everything = Set(data.favorites + data.readingList)
+        let local = Dictionary(model.comics.map { ("book-\($0.id)", SavedItem.book($0.book)) }, uniquingKeysWith: { a, _ in a })
+        change { $0.update(with: Array(local.values)) }
+        guard let client = model.client else { return }
+        let items = everything.filter { if case .book(let book) = $0 { return !book.isLocal } else { return true } }.map { $0 }
         var fresh: [SavedItem] = []
         for start in stride(from: 0, to: items.count, by: 6) {
             await withTaskGroup(of: SavedItem?.self) { group in
@@ -96,7 +99,7 @@ struct FavoritesView: View {
             }
         }
         .navigationTitle("Favorites")
-        .task(id: model.refresh) { await shelves.refresh(using: model.client) }
+        .task(id: model.refresh) { await shelves.refresh(using: model) }
     }
 }
 
@@ -126,7 +129,7 @@ struct ReadingListView: View {
                 EditButton().disabled(shelves.data.readingList.isEmpty)
             }
         }
-        .task(id: model.refresh) { await shelves.refresh(using: model.client) }
+        .task(id: model.refresh) { await shelves.refresh(using: model) }
     }
 
     @ViewBuilder private func row(_ item: SavedItem) -> some View {

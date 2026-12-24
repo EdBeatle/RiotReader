@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Place: Hashable {
-    case home, search, readingList, favorites, stats, downloads, settings
+    case home, search, readingList, favorites, stats, device, settings
     case library(Library)
 }
 
@@ -19,10 +19,12 @@ struct MainView: View {
                 Label("Reading List", systemImage: "bookmark").tag(Place.readingList)
                 Label("Favorites", systemImage: "heart").tag(Place.favorites)
                 Label("Stats", systemImage: "chart.bar").tag(Place.stats)
-                Label("Downloads", systemImage: "arrow.down.circle").tag(Place.downloads)
-                Section("Libraries") {
-                    ForEach(model.libraries) { library in
-                        Label(library.name, systemImage: "books.vertical").tag(Place.library(library))
+                Label("On This iPad", systemImage: "ipad").tag(Place.device)
+                if model.config != nil {
+                    Section("Komga") {
+                        ForEach(model.libraries) { library in
+                            Label(library.name, systemImage: "books.vertical").tag(Place.library(library))
+                        }
                     }
                 }
                 Section {
@@ -40,6 +42,7 @@ struct MainView: View {
                     .navigationDestination(for: Series.self) { SeriesView(series: $0) }
                     .navigationDestination(for: SeriesCollection.self) { CollectionView(collection: $0) }
                     .navigationDestination(for: FolderNode.self) { FolderView(folder: $0) }
+                    .navigationDestination(for: LocalFolder.self) { LocalFolderView(folder: $0) }
             }
         }
         .onChange(of: place) { path = NavigationPath() }
@@ -53,7 +56,7 @@ struct MainView: View {
         case .readingList: ReadingListView()
         case .favorites: FavoritesView()
         case .stats: StatsView()
-        case .downloads: DownloadsView()
+        case .device: DeviceView()
         case .settings: SettingsView()
         case .library(let library): LibraryView(library: library).id(library.id)
         }
@@ -80,8 +83,10 @@ struct HomeView: View {
         }
         .overlay {
             if reading.isEmpty && onDeck.isEmpty && latest.isEmpty {
-                if let problem = error ?? model.connectionError {
-                    Notice(title: "Not connected", icon: "wifi.slash", message: problem + "\n\nYour downloads still work.") {
+                if model.config == nil {
+                    Notice(title: "Nothing in progress", icon: "book", message: "Open a comic from On This iPad and it will wait for you here.")
+                } else if let problem = error ?? model.connectionError {
+                    Notice(title: "Not connected", icon: "wifi.slash", message: problem + "\n\nYour local comics and downloads still work.") {
                         Task { await model.reload() }
                     }
                 } else if loaded {
@@ -94,6 +99,7 @@ struct HomeView: View {
         .navigationTitle("Home")
         .refreshable { await model.reload() }
         .task(id: model.refresh) { await load() }
+        .onChange(of: model.comics) { reading = merged(reading.filter { !$0.isLocal }) }
     }
 
     @ViewBuilder private func shelf(_ title: String, _ books: [Book]) -> some View {
@@ -110,14 +116,25 @@ struct HomeView: View {
         }
     }
 
+    private var localReading: [Book] {
+        model.comics.map(\.book).filter { $0.readProgress?.completed == false }
+    }
+
+    /// Komga and local comics together, latest first.
+    private func merged(_ books: [Book]) -> [Book] {
+        func date(_ book: Book) -> Date { book.readProgress?.lastModified.flatMap(ProgressSync.date(from:)) ?? .distantPast }
+        return (books + localReading).sorted { date($0) > date($1) }
+    }
+
     private func load() async {
+        reading = merged(reading.filter { !$0.isLocal })
         guard let client = model.client else { return }
         do {
             async let a = client.books(filter: .inProgress, sort: "readProgress.readDate,desc", size: 20)
             async let b = client.onDeck()
             async let c = client.books(sort: "createdDate,desc", size: 20)
             let (one, two, three) = try await (a, b, c)
-            reading = one.content
+            reading = merged(one.content)
             onDeck = two
             latest = three.content
             error = nil
@@ -175,8 +192,9 @@ struct SearchView: View {
 
     private func search() async {
         let query = text.trimmingCharacters(in: .whitespaces)
+        let local = model.comics.map(\.book).filter { $0.title.localizedCaseInsensitiveContains(query) }
         guard let client = model.client, !query.isEmpty else {
-            series = []; books = []; finished = ""; error = nil
+            series = []; books = local; finished = query; error = nil
             return
         }
         do {
@@ -185,33 +203,15 @@ struct SearchView: View {
             async let b = client.books(search: query, size: 30)
             let (one, two) = try await (a, b)
             series = one.content
-            books = two.content
+            books = local + two.content
             finished = query
             error = nil
         } catch is CancellationError {
         } catch {
-            self.error = error.localizedDescription
+            series = []
+            books = local
+            finished = query
+            if local.isEmpty { self.error = error.localizedDescription }
         }
-    }
-}
-
-struct DownloadsView: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        ScrollView {
-            if let error = model.downloadError {
-                Label(error, systemImage: "exclamationmark.triangle").padding(20)
-            }
-            CoverGrid { ForEach(model.downloads) { BookCard(book: $0.book, showsSeries: true) } }
-        }
-        .overlay {
-            if model.downloads.isEmpty {
-                Notice(title: "No downloads", icon: "arrow.down.circle",
-                       message: "Touch and hold a book, then choose Download to read it without a connection.")
-            }
-        }
-        .navigationTitle("Downloads")
-        .task(id: model.refresh) { await model.reloadDownloads() }
     }
 }

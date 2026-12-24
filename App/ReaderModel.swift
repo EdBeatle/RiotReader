@@ -34,6 +34,10 @@ final class ReaderModel: ObservableObject {
         nextBook = nil
         atEnd = false
         let id = book.id
+        if book.isLocal {
+            await loadLocal(id)
+            return
+        }
         let saved = await app.store.download(id)
         var startAt = book.readProgress
 
@@ -68,6 +72,21 @@ final class ReaderModel: ObservableObject {
         } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    private func loadLocal(_ id: String) async {
+        // Opened from a shelf before the first scan finished.
+        if await app.local.book(id) == nil { await app.scanLocal() }
+        do {
+            let found = try await app.local.pages(id)
+            guard id == book.id else { return }
+            if let current = await app.local.book(id) { book = current }
+            let progress = book.readProgress
+            show(found, from: progress.map { $0.completed ? 1 : $0.page } ?? 1)
+            nextBook = await app.local.nextBook(after: id)
+        } catch {
+            if id == book.id { self.error = error.localizedDescription }
         }
     }
 
@@ -167,6 +186,10 @@ final class ReaderModel: ObservableObject {
         let id = book.id, finished = page >= pages.count
         saveTask?.cancel()
         saveTask = Task { [app] in
+            if id.hasPrefix(LocalLibrary.localPrefix) {
+                await app.local.setProgress(id, page: page, completed: finished)
+                return
+            }
             // On disk right away; sent to Komga once page turning pauses.
             await app.progress.record(book: id, page: page, completed: finished)
             await app.store.setProgress(book: id, page: page, completed: finished)

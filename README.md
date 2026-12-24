@@ -1,7 +1,7 @@
 # Riot Reader
 
-A comic reader for iPad that connects to your own Komga server.
-Needs iPadOS 17 or later and Komga 1.20 or later.
+A comic reader for iPad. Reads from your own Komga server and from files on the iPad.
+Needs iPadOS 17 or later. Komga is optional, 1.20 or later.
 
 ## Install
 
@@ -29,6 +29,7 @@ The Folders tab needs a key from an admin account, because Komga hides folder pa
 | Tap the left or right edge, or swipe | Turn the page |
 | Tap the middle | Show the controls |
 | Double-tap the middle, or pinch | Zoom |
+| Drag two fingers up or down | Change the brightness |
 | Arrow keys or space | Turn the page |
 | Touch and hold a cover | Download, or mark as read |
 
@@ -36,11 +37,22 @@ The Folders tab needs a key from an admin account, because Komga hides folder pa
 
 Downloads run while the app is open and resume where they stopped.
 
+## Comics on the iPad
+
+**On This iPad** shows local files and Komga downloads, each with its own badge. Use **+** to add comics:
+
+- **A folder** is linked: its comics are read where they are, subfolders included, and nothing is copied or changed.
+- **A file** is copied into the app.
+
+Works with CBZ, CBR, CB7, CBT, ZIP, RAR and PDF. Password-protected files and old "solid" RAR4 files can't be opened.
+
+In LiveContainer, if the file picker does nothing after you choose something, turn on **Fix File Picker** in the app's settings there. Avoid the one marked "Legacy": it copies whole folders.
+
 ## What syncs
 
 Page progress and read or unread marks go both ways with Komga. Anything done offline is sent the next time the app connects.
 
-Favorites, the reading list and finish dates stay on the iPad. Deleting the app deletes them.
+Favorites, the reading list, finish dates and everything about local comics stay on the iPad. Deleting the app deletes them.
 
 ## Where things are
 

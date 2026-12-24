@@ -70,7 +70,7 @@ struct Book: Codable, Identifiable, Hashable, Sendable {
     let name: String
     let sizeBytes: Int64?
     let lastModified: String?
-    let media: Media
+    var media: Media
     let metadata: BookMetadata
     var readProgress: ReadProgress?
 
@@ -78,6 +78,7 @@ struct Book: Codable, Identifiable, Hashable, Sendable {
 
     /// Komga serves page images for comics and PDFs, but not for text EPUBs.
     var isReadable: Bool {
+        if isLocal { return true }
         guard media.pagesCount > 0, (media.status ?? "READY") == "READY" else { return false }
         return media.mediaProfile != "EPUB" || media.epubDivinaCompatible == true
     }

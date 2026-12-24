@@ -64,6 +64,7 @@ struct BookCard: View {
     var showsSeries = false
     @EnvironmentObject private var model: AppModel
     @State private var dating = false
+    @State private var deleting = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -77,7 +78,7 @@ struct BookCard: View {
                     Text(series).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                 }
                 Text(book.title).font(.subheadline.weight(.medium)).lineLimit(2)
-                Text(book.isReadable ? "\(book.media.pagesCount) pages" : "Not a comic Komga can show")
+                Text(detail)
                     .font(.caption)
                     .foregroundStyle(theme.secondary)
             }
@@ -89,15 +90,31 @@ struct BookCard: View {
         .contextMenu {
             ShelfButtons(item: .book(book))
             Button { dating = true } label: { Label("Set date finished", systemImage: "calendar") }
+            if model.comics.contains(where: { $0.id == book.id && $0.source == LocalSource.imported.id }) {
+                Button(role: .destructive) { deleting = true } label: { Label("Delete from iPad", systemImage: "trash") }
+            }
             if model.isDownloaded(book.id) || model.downloading[book.id] != nil {
                 Button(role: .destructive) { model.deleteDownload(book.id) } label: { Label("Remove download", systemImage: "trash") }
-            } else if book.isReadable {
+            } else if book.isReadable && !book.isLocal {
                 Button { model.download(book) } label: { Label("Download", systemImage: "arrow.down.circle") }
             }
             Button { Task { await model.mark(book, read: true) } } label: { Label("Mark as read", systemImage: "checkmark.circle") }
             Button { Task { await model.mark(book, read: false) } } label: { Label("Mark as unread", systemImage: "circle") }
         }
         .sheet(isPresented: $dating) { FinishDateSheet(book: book) }
+        .confirmationDialog("Delete “\(book.title)”?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete from iPad", role: .destructive) { Task { await model.deleteImported(book.id) } }
+        } message: {
+            Text("This removes the copy Riot Reader imported. The file you imported it from isn't touched.")
+        }
+    }
+
+    private var detail: String {
+        if book.isLocal {
+            let size = ByteCountFormatter.string(fromByteCount: book.sizeBytes ?? 0, countStyle: .file)
+            return "\(book.media.mediaType ?? "") · \(size)"
+        }
+        return book.isReadable ? "\(book.media.pagesCount) pages" : "Not a comic Komga can show"
     }
 
     @ViewBuilder private var progressBar: some View {
@@ -119,13 +136,19 @@ struct BookCard: View {
                 .background(.regularMaterial, in: Circle())
                 .padding(6)
         } else if model.isDownloaded(book.id) {
-            Image(systemName: "arrow.down.circle.fill")
-                .foregroundStyle(theme.accent)
-                .padding(3)
-                .background(theme.background, in: Circle())
-                .padding(6)
-                .accessibilityLabel("Downloaded")
+            mark("arrow.down.circle.fill", "Downloaded from Komga")
+        } else if book.isLocal {
+            mark("folder.circle.fill", "Local file")
         }
+    }
+
+    private func mark(_ icon: String, _ label: String) -> some View {
+        Image(systemName: icon)
+            .foregroundStyle(book.isLocal ? theme.badge ?? theme.accent : theme.accent)
+            .padding(3)
+            .background(theme.background, in: Circle())
+            .padding(6)
+            .accessibilityLabel(label)
     }
 }
 

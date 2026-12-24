@@ -16,6 +16,12 @@ final class AppModel: ObservableObject {
 
     let store: PageStore
     let progress: ProgressSync
+    let local: LocalLibrary
+    @Published private(set) var comics: [LocalComic] = []
+    @Published private(set) var folders: [LocalSource] = []
+    @Published private(set) var brokenFolders: Set<String> = []
+    @Published private(set) var adding = false
+    @Published var localMessage: String?
     private(set) var client: KomgaClient?
     private(set) var images: ImageLoader
     private var downloadTasks: [String: Task<Void, Never>] = [:]
@@ -29,7 +35,10 @@ final class AppModel: ObservableObject {
         store = PageStore(cache: caches.appendingPathComponent("Pages"),
                           downloads: support.appendingPathComponent("Downloads"))
         progress = ProgressSync(file: support.appendingPathComponent("progress.json"))
-        images = ImageLoader(client: nil, store: store)
+        let documents = files.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        local = LocalLibrary(file: support.appendingPathComponent("local.json"),
+                             importFolder: documents.appendingPathComponent("Comics"))
+        images = ImageLoader(client: nil, store: store, local: local)
         if let saved = ConfigStore.load() { use(saved) }
         Task { await reloadDownloads() }
     }
@@ -40,7 +49,7 @@ final class AppModel: ObservableObject {
         let client = KomgaClient(config: config)
         self.config = config
         self.client = client
-        images = ImageLoader(client: client, store: store)
+        images = ImageLoader(client: client, store: store, local: local)
     }
 
     /// Checks the details before saving them, so a typo never locks you out.
@@ -58,7 +67,7 @@ final class AppModel: ObservableObject {
         config = nil
         client = nil
         libraries = []
-        images = ImageLoader(client: nil, store: store)
+        images = ImageLoader(client: nil, store: store, local: local)
     }
 
     func reload() async {
@@ -76,6 +85,7 @@ final class AppModel: ObservableObject {
     }
 
     func becameActive() {
+        Task { await scanLocal() }
         Task { await reload() }
     }
 
@@ -91,10 +101,25 @@ final class AppModel: ObservableObject {
 
     // MARK: Read state
 
-    func progressChanged() { refresh += 1 }
+    func progressChanged() {
+        Task {
+            comics = await local.comics()
+            refresh += 1
+        }
+    }
 
     /// Marks are queued like page turns, so they also work without a connection.
     func mark(_ book: Book, read: Bool) async {
+        if book.isLocal {
+            if read {
+                await local.setProgress(book.id, page: max(1, book.media.pagesCount), completed: true)
+            } else {
+                await local.clearProgress(book.id)
+            }
+            comics = await local.comics()
+            refresh += 1
+            return
+        }
         if read {
             await progress.record(book: book.id, page: book.media.pagesCount, completed: true)
         } else {
@@ -118,6 +143,49 @@ final class AppModel: ObservableObject {
         refresh += 1
     }
 
+    // MARK: Local comics
+
+    func scanLocal() async {
+        _ = await local.scan()
+        comics = await local.comics()
+        folders = await local.sources
+        brokenFolders = await local.unreachable()
+    }
+
+    func add(_ urls: [URL]) async {
+        adding = true
+        var imported = 0
+        var problems: [String] = []
+        for url in urls {
+            do {
+                if case .imported(let count) = try await local.add(url) { imported += count }
+            } catch {
+                problems.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        await scanLocal()
+        adding = false
+        if !problems.isEmpty {
+            localMessage = problems.prefix(5).joined(separator: "\n")
+        } else if imported == 0, urls.allSatisfy({ url in !comics.contains { $0.url.path.contains(url.lastPathComponent) } }) {
+            localMessage = "No comics found there. Riot Reader looks for CBZ, CBR, CB7, CBT, ZIP, RAR and PDF files, including in subfolders."
+        }
+    }
+
+    func unlink(_ id: String) async {
+        await local.unlink(id)
+        await scanLocal()
+    }
+
+    func deleteImported(_ id: String) async {
+        do {
+            try await local.deleteImported(id)
+        } catch {
+            localMessage = error.localizedDescription
+        }
+        await scanLocal()
+    }
+
     // MARK: Downloads
 
     func isDownloaded(_ id: String) -> Bool { downloads.contains { $0.id == id && $0.completed } }
@@ -125,7 +193,7 @@ final class AppModel: ObservableObject {
     func reloadDownloads() async { downloads = await store.allDownloads() }
 
     func download(_ book: Book) {
-        guard !isDownloaded(book.id), downloading[book.id] == nil, book.isReadable else { return }
+        guard !isDownloaded(book.id), downloading[book.id] == nil, book.isReadable, !book.isLocal else { return }
         downloading[book.id] = 0
         downloadQueue.append(book)
         startNextDownload()

@@ -10,6 +10,8 @@ struct ReaderView: View {
     @State private var showsOptions = false
     @State private var scrubbing: Double?
     @State private var dating = false
+    @StateObject private var screen = ScreenBrightness()
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var shelves: Shelves
 
     init(book: Book, app: AppModel) {
@@ -35,6 +37,8 @@ struct ReaderView: View {
         .overlay(alignment: .top) { if showsControls || reader.spreads.isEmpty { topBar } }
         .overlay(alignment: .bottom) { if showsControls && !reader.pages.isEmpty { bottomBar } }
         .overlay { if reader.atEnd { endCard } }
+        .overlay { if screen.isShowing { BrightnessBadge(level: screen.level) } }
+        .onChange(of: scenePhase) { _, phase in phase == .active ? screen.resume() : screen.pause() }
         .sheet(isPresented: $dating) { FinishDateSheet(book: reader.book) }
         .statusBarHidden(!showsControls)
         .persistentSystemOverlays(showsControls ? .automatic : .hidden)
@@ -42,6 +46,7 @@ struct ReaderView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepAwake }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            screen.pause()
             Task { await reader.close() }
         }
     }
@@ -57,14 +62,17 @@ struct ReaderView: View {
     private var scroller: some View {
         PageScroller(
             layout: PageLayout(book: reader.book, pages: reader.pages, spreads: reader.spreads,
-                               direction: reader.direction, fit: settings.fit, brightness: settings.brightness,
+                               direction: reader.direction, fit: settings.fit,
                                background: theme.pageHex, foreground: theme.secondaryHex,
                                tapZones: settings.tapZones, scrollFirst: settings.scrollFirst, animated: settings.animateTurns),
             index: reader.index,
             images: reader.images,
             onMove: { reader.moved(to: $0) },
             onTap: { withAnimation(.easeOut(duration: 0.15)) { showsControls.toggle() } },
-            onEnd: { withAnimation { reader.reachedEnd() } }
+            onEnd: { withAnimation { reader.reachedEnd() } },
+            onBrightness: { moved in
+                if let moved { screen.change(by: moved * 1.6) } else { screen.settle() }
+            }
         )
         .ignoresSafeArea()
     }
@@ -83,7 +91,7 @@ struct ReaderView: View {
             Button { showsOptions = true } label: { Label("Reading options", systemImage: "line.3.horizontal").labelStyle(.iconOnly) }
                 .frame(width: 44, height: 44)
                 .popover(isPresented: $showsOptions) {
-                    ReaderOptions(reader: reader).frame(minWidth: 360, minHeight: 560)
+                    ReaderOptions(reader: reader, screen: screen).frame(minWidth: 360, minHeight: 560)
                 }
         }
         .padding(.horizontal, 12)
@@ -150,9 +158,8 @@ struct ReaderView: View {
 
 struct ReaderOptions: View {
     @ObservedObject var reader: ReaderModel
+    @ObservedObject var screen: ScreenBrightness
     @EnvironmentObject private var settings: ReaderSettings
-    // Held here while dragging, so pages are only redrawn on release.
-    @State private var brightness = 0.0
 
     var body: some View {
         Form {
@@ -169,21 +176,88 @@ struct ReaderOptions: View {
                 Toggle("Shift pairs by one page", isOn: $reader.shifted)
                     .disabled(!reader.double || reader.direction == .vertical)
             }
-            Section("Brightness") {
-                Slider(value: $brightness, in: -0.3...0.3, onEditingChanged: { if !$0 { settings.brightness = brightness } })
+            Section {
+                Slider(value: Binding(get: { screen.level }, set: { screen.set($0) }), in: 0...1)
                     .accessibilityLabel("Brightness")
-                Button("Reset") {
-                    settings.brightness = 0
-                    brightness = 0
-                }
-                .disabled(settings.brightness == 0)
+            } header: {
+                Text("Brightness")
+            } footer: {
+                Text("Or drag two fingers up or down on the page. Your iPad's own brightness returns when you close the book.")
             }
             Section("Theme") {
                 Picker("Theme", selection: $settings.themeName) { ForEach(ThemeName.allCases) { Text($0.label).tag($0) } }
             }
         }
-        .onAppear {
-            brightness = settings.brightness
+        .onAppear { screen.read() }
+    }
+}
+
+/// The iPad's screen brightness while a book is open.
+@MainActor
+final class ScreenBrightness: ObservableObject {
+    @Published private(set) var level = 0.5
+    @Published private(set) var isShowing = false
+    private var original: Double?       // set once the brightness has been changed here
+    private var isPaused = false
+    private var hide: Task<Void, Never>?
+
+    private var display: UIScreen? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
+    }
+
+    func read() {
+        if let display { level = Double(display.brightness) }
+    }
+
+    func set(_ value: Double) {
+        guard let display else { return }
+        if original == nil { original = Double(display.brightness) }
+        level = min(1, max(0, value))
+        display.brightness = CGFloat(level)
+    }
+
+    func change(by amount: Double) {
+        if !isShowing { read() }        // it may have changed in Control Center
+        hide?.cancel()
+        isShowing = true
+        set(level + amount)
+    }
+
+    /// Fades the indicator shortly after the fingers lift.
+    func settle() {
+        hide = Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            if !Task.isCancelled { withAnimation { isShowing = false } }
         }
+    }
+
+    /// Puts the iPad's own brightness back when leaving the book or the app.
+    func pause() {
+        guard let original, !isPaused else { return }
+        isPaused = true
+        display?.brightness = CGFloat(original)
+    }
+
+    func resume() {
+        guard isPaused, let display else { return }
+        isPaused = false
+        original = Double(display.brightness)
+        display.brightness = CGFloat(level)
+    }
+}
+
+struct BrightnessBadge: View {
+    let level: Double
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: level < 0.5 ? "sun.min.fill" : "sun.max.fill")
+            ProgressView(value: level).frame(width: 160)
+            Text("\(Int((level * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .background(.regularMaterial, in: Capsule())
+        .accessibilityHidden(true)
     }
 }

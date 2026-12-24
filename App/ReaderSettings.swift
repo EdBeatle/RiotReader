@@ -50,7 +50,6 @@ final class ReaderSettings: ObservableObject {
     @AppStorage("scrollFirst") var scrollFirst = true
     @AppStorage("animateTurns") var animateTurns = true
     @AppStorage("keepAwake") var keepAwake = true
-    @AppStorage("brightness") var brightness = 0.0
 }
 
 /// Choices that belong to one series or book rather than to the whole app.

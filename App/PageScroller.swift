@@ -8,7 +8,6 @@ struct PageLayout: Equatable {
     var spreads: [Spread]
     var direction: Direction
     var fit: FitMode
-    var brightness: Double
     var background: UInt32
     var foreground: UInt32
     var tapZones: Bool
@@ -23,6 +22,8 @@ struct PageScroller: UIViewControllerRepresentable {
     let onMove: (Int) -> Void
     let onTap: () -> Void
     let onEnd: () -> Void
+    /// Part of the screen's height moved, up being positive; nil when it ends.
+    let onBrightness: (Double?) -> Void
 
     func makeUIViewController(context: Context) -> PageScrollerController {
         PageScrollerController(layout: layout, index: index, images: images)
@@ -32,6 +33,7 @@ struct PageScroller: UIViewControllerRepresentable {
         controller.onMove = onMove
         controller.onTap = onTap
         controller.onEnd = onEnd
+        controller.onBrightness = onBrightness
         controller.update(layout: layout, index: index)
     }
 }
@@ -41,6 +43,7 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
     var onMove: (Int) -> Void = { _ in }
     var onTap: () -> Void = {}
     var onEnd: () -> Void = {}
+    var onBrightness: (Double?) -> Void = { _ in }
 
     private var layout: PageLayout
     private var index: Int
@@ -48,6 +51,7 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
     private let flow = UICollectionViewFlowLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: flow)
     private let doubleTap = UITapGestureRecognizer()
+    private let twoFingers = UIPanGestureRecognizer()
     private var laidOutSize = CGSize.zero
     private var prefetch: Task<Void, Never>?
 
@@ -81,6 +85,14 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
         tap.require(toFail: doubleTap)
         collection.addGestureRecognizer(tap)
         collection.addGestureRecognizer(doubleTap)
+
+        // Pages follow one finger, so two are free for brightness.
+        collection.panGestureRecognizer.maximumNumberOfTouches = 1
+        twoFingers.minimumNumberOfTouches = 2
+        twoFingers.maximumNumberOfTouches = 2
+        twoFingers.addTarget(self, action: #selector(twoFingersMoved(_:)))
+        twoFingers.delegate = self
+        collection.addGestureRecognizer(twoFingers)
         applyStyle()
     }
 
@@ -195,11 +207,11 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
         prefetch?.cancel()
         let nearby = [index + 1, index + 2, index - 1].filter(layout.spreads.indices.contains)
         let numbers = nearby.flatMap { layout.spreads[$0].pages }
-        let images = self.images, book = layout.book, brightness = layout.brightness
+        let images = self.images, book = layout.book
         prefetch = Task {
             for number in numbers {
                 if Task.isCancelled { return }
-                _ = try? await images.page(book: book, number: number, brightness: brightness)
+                _ = try? await images.page(book: book, number: number)
             }
         }
     }
@@ -249,6 +261,24 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
     /// instead of waiting to see whether a second tap follows.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         gestureRecognizer !== doubleTap || !isEdge(touch.location(in: view))
+    }
+
+    /// Only clearly vertical drags; anything else is left to pinching.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === twoFingers else { return true }
+        let speed = twoFingers.velocity(in: view)
+        return abs(speed.y) > abs(speed.x) * 1.5
+    }
+
+    @objc private func twoFingersMoved(_ recognizer: UIPanGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .changed:
+            onBrightness(-Double(recognizer.translation(in: view).y / max(1, view.bounds.height)))
+            recognizer.setTranslation(.zero, in: view)
+        case .ended, .cancelled, .failed:
+            onBrightness(nil)
+        default: break
+        }
     }
 
     override var canBecomeFirstResponder: Bool { true }
@@ -334,6 +364,7 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         scroll.showsVerticalScrollIndicator = false
         scroll.minimumZoomScale = 1
         scroll.bouncesZoom = true
+        scroll.panGestureRecognizer.maximumNumberOfTouches = 1
         scroll.addSubview(content)
         contentView.addSubview(scroll)
     }
@@ -363,7 +394,7 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         slots = spread.pages.map { number in
             let slot = PageSlot(aspect: layout.aspect(ofPage: number), color: UIColor(hex: layout.foreground))
             slot.onAspect = { [weak self] in self?.arrange() }
-            slot.load(book: layout.book, number: number, brightness: layout.brightness, images: images)
+            slot.load(book: layout.book, number: number, images: images)
             content.addSubview(slot)
             return slot
         }
@@ -490,12 +521,12 @@ final class PageSlot: UIView {
         retry.frame = CGRect(x: 20, y: bounds.midY - 100, width: max(0, bounds.width - 40), height: 200)
     }
 
-    func load(book: Book, number: Int, brightness: Double, images: ImageLoader) {
+    func load(book: Book, number: Int, images: ImageLoader) {
         isAccessibilityElement = false
         picture.isAccessibilityElement = true
         picture.accessibilityLabel = "Page \(number)"
         reload = { [weak self] in
-            self?.start { try await images.page(book: book, number: number, brightness: brightness) }
+            self?.start { try await images.page(book: book, number: number) }
         }
         reload()
     }
