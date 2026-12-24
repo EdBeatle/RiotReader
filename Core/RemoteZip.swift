@@ -79,7 +79,7 @@ struct RemoteZip: Sendable {
                 e += 4 + length
             }
             i = next
-            let name = (String(validating: raw, as: UTF8.self) ?? String(raw.map { Character(UnicodeScalar($0)) }))
+            let name = (String(bytes: raw, encoding: .utf8) ?? String(raw.map { Character(UnicodeScalar($0)) }))
                 .replacingOccurrences(of: "\\", with: "/")
             guard ComicFile.isPage(name) else { continue }
             if flags & 1 != 0 { throw ComicFileError.unreadable("Encryption") }
