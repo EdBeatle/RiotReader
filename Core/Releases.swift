@@ -18,6 +18,9 @@ struct Release: Codable, Hashable, Identifiable, Sendable {
     /// Places to look for a cover, best first.
     var covers: [URL] = []
     var link: URL?
+    /// Set when the day is only a guess, such as an old cover date. Optional so
+    /// that lists saved by version 1.5 still load.
+    var isUndated: Bool?
 
     var title: String { number.isEmpty ? series : "\(series) \(number)" }
 

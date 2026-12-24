@@ -44,6 +44,7 @@ struct SeriesCard: View {
                             .padding(6)
                     }
                 }
+                .overlay(alignment: .topLeading) { PickMark(pick: .series(series)) }
             Text(series.title).font(.subheadline.weight(.medium)).lineLimit(2)
             Text(series.booksCount == 1 ? "1 book" : "\(series.booksCount) books")
                 .font(.caption)
@@ -63,15 +64,19 @@ struct BookCard: View {
     let book: Book
     var showsSeries = false
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var selection: Selection
     @Environment(\.theme) private var theme
 
     var body: some View {
-        Button { if book.isReadable { model.openBook = book } } label: {
+        Button {
+            if selection.isOn { selection.toggle(.book(book)) } else if book.isReadable { model.openBook = book }
+        } label: {
             VStack(alignment: .leading, spacing: 4) {
                 CoverImage(item: .book(id: book.id, version: book.lastModified))
                     .opacity(book.isReadable ? 1 : 0.4)
                     .overlay(alignment: .bottom) { ReadingBar(book: book) }
                     .overlay(alignment: .topTrailing) { PlaceBadge(book: book) }
+                    .overlay(alignment: .topLeading) { PickMark(pick: .book(book)) }
                 if showsSeries, let series = book.seriesLine {
                     Text(series).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                 }

@@ -6,6 +6,8 @@ final class ReleaseModel: ObservableObject {
     enum Scope: String, CaseIterable { case tracked = "Tracked", everything = "Everything" }
 
     @Published private(set) var tracked: [ReleaseSeries] = []
+    /// Every known release of the tracked series, by series.
+    @Published private(set) var history: [String: [Release]] = [:]
     /// What's coming for the tracked series, plus the last few weeks.
     @Published private(set) var upcoming: [Release] = []
     /// Every release of the weeks opened so far, by their Monday.
@@ -71,6 +73,7 @@ final class ReleaseModel: ObservableObject {
         if let index = tracked.firstIndex(where: { $0.id == series.id }) {
             tracked.remove(at: index)
             upcoming.removeAll { $0.seriesID == series.id }
+            history[series.id] = nil
         } else {
             tracked.append(series)
         }
@@ -108,7 +111,8 @@ final class ReleaseModel: ObservableObject {
 
     private func show(_ releases: [Release]) {
         let ids = Set(tracked.map(\.id)), first = firstDay
-        upcoming = releases.filter { $0.day >= first && ids.contains($0.seriesID) }.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
+        history = Dictionary(grouping: releases.filter { ids.contains($0.seriesID) }, by: \.seriesID)
+        upcoming = releases.filter { $0.day >= first && $0.isUndated != true && ids.contains($0.seriesID) }.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
         scheduleReminders()
     }
 
@@ -135,7 +139,7 @@ final class ReleaseModel: ObservableObject {
         }
         await showSaved()
         guard !Task.isCancelled else { return }
-        var found = upcoming.filter { $0.kind == .manga }
+        var found = history.values.flatMap { $0 }.filter { $0.kind == .manga }
         for series in tracked {
             guard let id = series.metronID else { continue }
             do {

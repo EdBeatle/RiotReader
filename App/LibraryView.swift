@@ -73,12 +73,13 @@ struct SeriesList: View {
         ScrollView {
             CoverGrid {
                 ForEach(items) { series in
-                    NavigationLink(value: series) { SeriesCard(series: series) }
+                    SeriesLink(series: series) { SeriesCard(series: series) }
                         .buttonStyle(.plain)
                         .onAppear { if series.id == items.last?.id { Task { await loadMore() } } }
                 }
             }
         }
+        .toolbar { ToolbarItem(placement: .primaryAction) { SelectButton(items: items.map(Pick.series)) } }
         .overlay {
             if items.isEmpty {
                 if let error {
@@ -182,10 +183,11 @@ struct FolderContents: View {
                     NavigationLink(value: child) { card(child) }.buttonStyle(.plain)
                 }
                 ForEach(folder.series) { series in
-                    NavigationLink(value: series) { SeriesCard(series: series) }.buttonStyle(.plain)
+                    SeriesLink(series: series) { SeriesCard(series: series) }.buttonStyle(.plain)
                 }
             }
         }
+        .toolbar { ToolbarItem(placement: .primaryAction) { SelectButton(items: folder.series.map(Pick.series)) } }
     }
 
     private func card(_ child: FolderNode) -> some View {
@@ -269,13 +271,14 @@ struct CollectionView: View {
         ScrollView {
             CoverGrid {
                 ForEach(items) { series in
-                    NavigationLink(value: series) { SeriesCard(series: series) }.buttonStyle(.plain)
+                    SeriesLink(series: series) { SeriesCard(series: series) }.buttonStyle(.plain)
                 }
             }
         }
         .overlay { if let error { Notice(title: "Couldn't load", icon: "wifi.slash", message: error) } }
         .background { Backdrop() }
         .navigationTitle(collection.name)
+        .toolbar { ToolbarItem(placement: .primaryAction) { SelectButton(items: items.map(Pick.series)) } }
         .task(id: model.refresh) {
             guard let client = model.client else { return }
             do {
@@ -323,6 +326,7 @@ struct SeriesView: View {
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) { SelectButton(items: books.map(Pick.book)) }
             ToolbarItem(placement: .primaryAction) {
                 Button { shelves.toggleListed(.series(series)) } label: {
                     Label("Reading List", systemImage: shelves.isListed(.series(series)) ? "bookmark.fill" : "bookmark")
@@ -368,15 +372,7 @@ struct SeriesView: View {
     private func load() async {
         guard let client = model.client else { return }
         do {
-            var all: [Book] = []
-            var number = 0
-            while true {
-                let page = try await client.books(series: series.id, page: number, size: 200)
-                all += page.content
-                if page.last ?? true || page.content.isEmpty { break }
-                number += 1
-            }
-            books = all
+            books = try await client.allBooks(series: series.id)
             error = nil
             SavedChoices.setKomgaDirection(series.metadata.readingDirection, series: series.id)
         } catch is CancellationError {

@@ -94,7 +94,7 @@ struct FavoritesView: View {
                 ForEach(shelves.data.favorites) { item in
                     switch item {
                     case .series(let series):
-                        NavigationLink(value: series) { SeriesCard(series: series) }.buttonStyle(.plain)
+                        SeriesLink(series: series) { SeriesCard(series: series) }.buttonStyle(.plain)
                     case .book(let book):
                         BookCard(book: book, showsSeries: true)
                     }
@@ -108,57 +108,8 @@ struct FavoritesView: View {
             }
         }
         .navigationTitle("Favorites")
+        .toolbar { ToolbarItem(placement: .primaryAction) { SelectButton(items: shelves.data.favorites.map(Pick.init)) } }
         .task(id: model.refresh) { await shelves.refresh(using: model) }
-    }
-}
-
-struct ReadingListView: View {
-    @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var shelves: Shelves
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        List {
-            ForEach(shelves.data.readingList) { item in
-                row(item).listRowBackground(theme.surface)
-            }
-            .onMove { shelves.moveListed($0, $1) }
-            .onDelete { shelves.removeListed($0) }
-        }
-        .scrollContentBackground(.hidden)
-        .overlay {
-            if shelves.data.readingList.isEmpty {
-                Notice(title: "Your reading list is empty", icon: "bookmark",
-                       message: "Touch and hold a series or a book, then choose Add to Reading List.")
-            }
-        }
-        .navigationTitle("Reading List")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                EditButton().disabled(shelves.data.readingList.isEmpty)
-            }
-        }
-        .task(id: model.refresh) { await shelves.refresh(using: model) }
-    }
-
-    @ViewBuilder private func row(_ item: SavedItem) -> some View {
-        switch item {
-        case .series(let series):
-            NavigationLink(value: series) {
-                ComicRow(cover: .series(id: series.id, version: series.lastModified), title: series.title,
-                         detail: series.remaining == 0 ? "Finished" : "\(series.remaining) of \(series.booksCount) left to read")
-            }
-        case .book(let book):
-            Button { if book.isReadable { model.openBook = book } } label: {
-                ComicRow(cover: .book(id: book.id, version: book.lastModified), title: book.title,
-                         detail: [book.seriesLine, state(of: book)].compactMap { $0 }.joined(separator: " · "))
-            }
-        }
-    }
-
-    private func state(of book: Book) -> String {
-        guard let progress = book.readProgress else { return "\(book.media.pagesCount) pages" }
-        return progress.completed ? "Finished" : "Page \(progress.page) of \(book.media.pagesCount)"
     }
 }
 

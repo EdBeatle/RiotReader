@@ -141,6 +141,29 @@ final class AppModel: ObservableObject {
         await sendMarks()
     }
 
+    /// Marks several at once and sends them to Komga together.
+    func mark(_ books: [Book], series: [Series] = [], read: Bool) async {
+        guard !books.isEmpty || !series.isEmpty else { return }
+        // Whole series first, so that single books inside them keep the last word.
+        for item in series {
+            await progress.mark(series: item.id, read: read)
+            for download in downloads where download.book.seriesId == item.id {
+                await store.setRead(book: download.id, read: read)
+            }
+        }
+        for book in books {
+            switch (book.isLocal, read) {
+            case (true, true): await local.setProgress(book.id, page: max(1, book.media.pagesCount), completed: true)
+            case (true, false): await local.clearProgress(book.id)
+            case (false, true): await progress.record(book: book.id, page: book.media.pagesCount, completed: true)
+            case (false, false): await progress.markUnread(book: book.id)
+            }
+            if !book.isLocal { await store.setRead(book: book.id, read: read) }
+        }
+        await syncLocal()
+        await sendMarks()
+    }
+
     private func sendMarks() async {
         if let client { await progress.flush(using: client, checkServer: false) }
         await reloadDownloads()

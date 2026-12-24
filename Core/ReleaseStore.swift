@@ -94,13 +94,13 @@ actor ReleaseStore {
         try await cached("week-\(start.iso)", refresh: refresh) { try await $0.issues(from: start, to: start.adding(days: 6)) }
     }
 
-    /// Recent and announced issues of one series.
+    /// Every known issue of one series.
     func comics(series: Int, refresh: Bool = false) async throws -> [Release] {
-        try await cached("series-\(series)", refresh: refresh) { try await $0.issues(series: series, from: Day.today.adding(days: -45)) }
+        try await cached("all-\(series)", refresh: refresh) { try await $0.issues(series: series) }
     }
 
     /// The last known issues of a series, without asking Metron.
-    func savedComics(series: Int) -> [Release] { read("series-\(series)")?.value ?? [] }
+    func savedComics(series: Int) -> [Release] { read("all-\(series)")?.value ?? [] }
 
     func search(comics text: String) async throws -> [ReleaseSeries] {
         guard let metron else { return [] }

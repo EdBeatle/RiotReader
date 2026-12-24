@@ -31,15 +31,18 @@ actor MetronClient {
         let series: Series
         let number: String?
         let storeDate: String?
+        let coverDate: String?
         let image: String?
 
         var release: Release? {
-            guard let storeDate, let day = Day(iso: storeDate) else { return nil }
+            let known = storeDate.flatMap(Day.init(iso:))
+            guard let day = known ?? coverDate.flatMap(Day.init(iso:)) else { return nil }
             let name = series.yearBegan.map { "\(series.name) (\($0))" } ?? series.name
             return Release(id: "comic|\(id)", kind: .comic, seriesID: "comic:\(series.id)", series: name,
                            number: number.map { $0.isEmpty ? "" : "#\($0)" } ?? "", day: day,
                            covers: image.flatMap { URL(string: $0) }.map { [$0] } ?? [],
-                           link: URL(string: "https://metron.cloud/issue/\(id)/"))
+                           link: URL(string: "https://metron.cloud/issue/\(id)/"),
+                           isUndated: known == nil ? true : nil)
         }
     }
 
@@ -59,9 +62,9 @@ actor MetronClient {
         try await issues(["store_date_range_after": start.iso, "store_date_range_before": end.iso])
     }
 
-    /// What is announced for one series from a day on.
-    func issues(series: Int, from start: Day) async throws -> [Release] {
-        try await issues(["series_id": "\(series)", "store_date_range_after": start.iso])
+    /// Every issue of a series. Older ones often have only a cover date.
+    func issues(series: Int) async throws -> [Release] {
+        try await issues(["series_id": "\(series)"])
     }
 
     private func issues(_ query: [String: String]) async throws -> [Release] {

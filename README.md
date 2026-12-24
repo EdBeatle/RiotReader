@@ -33,6 +33,7 @@ The Folders tab needs a key from an admin account, because Komga hides folder pa
 | The crop button, next to reading options | Save the page, or a panel you drag around, to Photos |
 | Arrow keys or space | Turn the page |
 | Touch and hold a cover | Download, or mark as read |
+| Select, at the top | Tick several comics or series and mark them as read or unread |
 
 **Automatic fit** makes portrait pages fill the width, and wide pages (including two-page spreads) fill the height. When part of a page is off screen, a tap shows the rest before turning. All of this can be changed in Settings.
 
@@ -67,6 +68,13 @@ Shows when comics and manga volumes come out, by day. **Everything** lists a who
 - **Comics** come from [Metron](https://metron.cloud), which needs a free account and an API token.
 - Dates are for the United States and can change.
 - In LiveContainer, reminders may need **Fix Local Notification** turned on in the app's settings there.
+
+### Reading list
+
+Has two folders:
+
+- **My Comics**: anything you add from Komga or Local by touching and holding it.
+- **TBR**: a folder for every series tracked in Releases, with each issue or volume, what you've read, what's next and what's coming. Comics you own are recognised by name; if that goes wrong, use **Choose comics** in the series' menu. Anything you read elsewhere can be ticked by hand, and touching and holding an entry marks everything up to it.
 
 ## What syncs
 

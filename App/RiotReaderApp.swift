@@ -6,13 +6,17 @@ struct RiotReaderApp: App {
     @StateObject private var cloud: CloudModel
     @StateObject private var settings = ReaderSettings()
     @StateObject private var shelves = Shelves()
-    @StateObject private var releases = ReleaseModel()
+    @StateObject private var releases: ReleaseModel
+    @StateObject private var tracked: TrackedModel
+    @StateObject private var selection = Selection()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        let model = AppModel()
+        let model = AppModel(), releases = ReleaseModel()
         _model = StateObject(wrappedValue: model)
         _cloud = StateObject(wrappedValue: CloudModel(app: model))
+        _releases = StateObject(wrappedValue: releases)
+        _tracked = StateObject(wrappedValue: TrackedModel(app: model, releases: releases))
     }
 
     var body: some Scene {
@@ -23,6 +27,8 @@ struct RiotReaderApp: App {
                 .environmentObject(settings)
                 .environmentObject(shelves)
                 .environmentObject(releases)
+                .environmentObject(tracked)
+                .environmentObject(selection)
                 .environment(\.theme, settings.themeName.theme)
                 .preferredColorScheme(settings.themeName.theme.isDark ? .dark : .light)
                 .tint(settings.themeName.theme.accent)

@@ -2,6 +2,8 @@ import SwiftUI
 
 enum Place: Hashable {
     case home, search, readingList, favorites, stats, settings
+    /// The folders in the reading list, and one tracked series.
+    case myComics, toBeRead, tracked(String)
     case library(Library)
 }
 
@@ -11,6 +13,7 @@ struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cloud: CloudModel
     @EnvironmentObject private var releases: ReleaseModel
+    @EnvironmentObject private var selection: Selection
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("libraryMode") private var mode = LibraryMode.komga
@@ -34,7 +37,10 @@ struct MainView: View {
                 NavigationStack { ReleasesView().background { Backdrop() } }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if selection.isOn { SelectionBar() } }
         .background { Backdrop() }
+        .onChange(of: mode) { selection.stop() }
+        .onChange(of: place) { selection.stop() }
         .sheet(isPresented: $releases.isSearching) { ReleaseSearch() }
     }
 
@@ -46,23 +52,35 @@ struct MainView: View {
         let showsTools = mode == .local && localPath.isEmpty
         Group {
             if width == .compact {
-                VStack(spacing: 4) {
-                    modeSwitch
-                    if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
-                }
+                twoRows(showsTools)
             } else {
-                ZStack {
-                    if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
-                    if mode == .cloud, cloudPath.isEmpty, hasCloud {
-                        HStack { Spacer(); shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) } }
+                // The switch and the buttons need this much room side by side.
+                ViewThatFits(in: .horizontal) {
+                    ZStack {
+                        if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
+                        if mode == .cloud, cloudPath.isEmpty, hasCloud {
+                            HStack { Spacer(); shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) } }
+                        }
+                        modeSwitch.frame(width: 340)
                     }
-                    modeSwitch.frame(width: 340)
+                    .frame(minWidth: 780)
+                    twoRows(showsTools)
                 }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .frame(minHeight: 48)
+    }
+
+    private func twoRows(_ showsTools: Bool) -> some View {
+        VStack(spacing: 4) {
+            modeSwitch
+            if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
+            if mode == .cloud, cloudPath.isEmpty, hasCloud {
+                HStack { Spacer(); shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) } }
+            }
+        }
     }
 
     private var modeSwitch: some View {
@@ -73,8 +91,9 @@ struct MainView: View {
     }
 
     private var localButtons: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             AddMenu()
+            shortcut("Select", "checkmark.circle") { if selection.isOn { selection.stop() } else { selection.start() } }
             shortcut("Reading List", "bookmark") { localPath.append(Place.readingList) }
             shortcut("Favorites", "heart") { localPath.append(Place.favorites) }
             shortcut("Stats", "chart.bar") { localPath.append(Place.stats) }
@@ -84,7 +103,7 @@ struct MainView: View {
 
     private func shortcut(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon).labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
+            Label(title, systemImage: icon).labelStyle(.iconOnly).font(.title3).frame(width: 37, height: 44)
         }
     }
 
@@ -141,6 +160,9 @@ struct PlaceView: View {
             case .home: HomeView()
             case .search: SearchView()
             case .readingList: ReadingListView()
+            case .myComics: MyComicsView()
+            case .toBeRead: ToBeReadView()
+            case .tracked(let id): TrackedSeriesView(id: id)
             case .favorites: FavoritesView()
             case .stats: StatsView()
             case .settings: SettingsView()
@@ -195,6 +217,7 @@ struct HomeView: View {
             }
         }
         .navigationTitle("Home")
+        .toolbar { ToolbarItem(placement: .primaryAction) { SelectButton(items: (reading + onDeck + latest).map(Pick.book)) } }
         .refreshable { await model.reload() }
         .task(id: model.refresh) { await load() }
     }
@@ -246,7 +269,7 @@ struct SearchView: View {
         ScrollView {
             if !series.isEmpty {
                 heading("Series")
-                CoverGrid { ForEach(series) { item in NavigationLink(value: item) { SeriesCard(series: item) }.buttonStyle(.plain) } }
+                CoverGrid { ForEach(series) { item in SeriesLink(series: item) { SeriesCard(series: item) }.buttonStyle(.plain) } }
             }
             if !books.isEmpty {
                 heading("Books")
@@ -265,6 +288,7 @@ struct SearchView: View {
             }
         }
         .navigationTitle("Search")
+        .toolbar { ToolbarItem(placement: .primaryAction) { SelectButton(items: series.map(Pick.series) + books.map(Pick.book)) } }
         .searchable(text: $text, prompt: "Series or book")
         .autocorrectionDisabled()
         .task(id: text) { await search() }

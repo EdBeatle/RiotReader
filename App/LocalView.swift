@@ -130,35 +130,42 @@ struct GroupRow: View {
     var showsStatus = true
     let isOpen: Bool
     let toggle: () -> Void
+    @EnvironmentObject private var selection: Selection
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button(action: toggle) {
-                HStack(spacing: 12) {
-                    Image(systemName: "arrowtriangle.down.fill")
-                        .font(.caption)
-                        .foregroundStyle(theme.secondary)
-                        .rotationEffect(.degrees(isOpen ? 0 : -90))
-                    Text(group.title.uppercased())
-                        .font(.system(size: 25, weight: .heavy))
-                        .fontWidth(.condensed)
-                        .foregroundStyle(theme.text.opacity(0.85))
-                        .lineLimit(1)
-                    Spacer()
-                    if showsStatus {
-                        Text(status.uppercased())
-                            .font(.system(size: 18, weight: .bold))
-                            .fontWidth(.condensed)
+            HStack(spacing: 12) {
+                Button(action: toggle) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "arrowtriangle.down.fill")
+                            .font(.caption)
                             .foregroundStyle(theme.secondary)
+                            .rotationEffect(.degrees(isOpen ? 0 : -90))
+                        Text(group.title.uppercased())
+                            .font(.system(size: 25, weight: .heavy))
+                            .fontWidth(.condensed)
+                            .foregroundStyle(theme.text.opacity(0.85))
+                            .lineLimit(1)
+                        Spacer()
+                        if showsStatus {
+                            Text(status.uppercased())
+                                .font(.system(size: 18, weight: .bold))
+                                .fontWidth(.condensed)
+                                .foregroundStyle(theme.secondary)
+                        }
                     }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(group.title), \(showsStatus ? status : "")")
+                .accessibilityHint(isOpen ? "Collapses the row" : "Expands the row")
+                if selection.isOn {
+                    let picks = group.books.map(Pick.book)
+                    Button(selection.containsAll(picks) ? "Deselect all" : "Select all") { selection.toggleAll(picks) }
+                }
             }
-            .buttonStyle(.plain)
             .padding(.horizontal, 20)
-            .accessibilityLabel("\(group.title), \(showsStatus ? status : "")")
-            .accessibilityHint(isOpen ? "Collapses the row" : "Expands the row")
             if isOpen {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 16) {
@@ -184,13 +191,16 @@ struct CoverTile: View {
     /// The title instead of just the number, for rows that mix series.
     let showsTitle: Bool
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var selection: Selection
     @Environment(\.theme) private var theme
     @State private var image: UIImage?
 
     private static let height: CGFloat = 240
 
     var body: some View {
-        Button { if book.isReadable { model.openBook = book } } label: {
+        Button {
+            if selection.isOn { selection.toggle(.book(book)) } else if book.isReadable { model.openBook = book }
+        } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack {
                     if let image {
@@ -202,6 +212,7 @@ struct CoverTile: View {
                 .frame(height: Self.height)
                 .overlay(alignment: .bottom) { ReadingBar(book: book) }
                 .overlay(alignment: .topTrailing) { PlaceBadge(book: book) }
+                .overlay(alignment: .topLeading) { PickMark(pick: .book(book)) }
                 .clipShape(RoundedRectangle(cornerRadius: 3))
                 Text(showsTitle ? book.title : book.metadata.number ?? "")
                     .font(.caption)
@@ -273,7 +284,7 @@ struct AddMenu: View {
                 }
             }
         } label: {
-            Label("Add comics", systemImage: "plus").labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
+            Label("Add comics", systemImage: "plus").labelStyle(.iconOnly).font(.title3).frame(width: 37, height: 44)
         }
         .disabled(model.adding)
         // One picker for both: folders get linked, files get copied in.

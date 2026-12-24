@@ -25,6 +25,16 @@ actor ProgressSync {
     func entry(for book: String) -> Entry? { pending[book] }
     var waiting: Int { pending.count }
 
+    /// A book as it will be once everything waiting has been sent.
+    func current(_ book: Book) -> Book {
+        guard let entry = [pending[book.id], pending[Self.seriesPrefix + book.seriesId]].compactMap({ $0 }).max(by: { $0.date < $1.date })
+        else { return book }
+        var book = book
+        let page = entry.completed ? max(1, book.media.pagesCount) : entry.page
+        book.readProgress = entry.unread == true ? nil : ReadProgress(page: page, completed: entry.completed, lastModified: nil)
+        return book
+    }
+
     func record(book: String, page: Int, completed: Bool, date: Date = Date()) {
         pending[book] = Entry(page: page, completed: completed, date: date)
         save()

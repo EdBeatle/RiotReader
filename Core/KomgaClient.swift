@@ -99,8 +99,8 @@ actor KomgaClient {
         return try await runSearch("api/v1/series/list", conditions, search, sort, page, size)
     }
 
-    /// Every series in a library. The folder view needs the full list.
-    func allSeries(library: String) async throws -> [Series] {
+    /// Every series in a library, or in all of them.
+    func allSeries(library: String? = nil) async throws -> [Series] {
         var all: [Series] = []
         var page = 0
         while true {
@@ -119,6 +119,18 @@ actor KomgaClient {
         if let series { conditions.append(Self.match("seriesId", series)) }
         if let status = filter.komgaValue { conditions.append(Self.match("readStatus", status)) }
         return try await runSearch("api/v1/books/list", conditions, search, sort, page, size)
+    }
+
+    /// Every book of a series, in order.
+    func allBooks(series: String) async throws -> [Book] {
+        var all: [Book] = []
+        var number = 0
+        while true {
+            let page = try await books(series: series, page: number, size: 200)
+            all += page.content
+            if page.last ?? true || page.content.isEmpty { return all }
+            number += 1
+        }
     }
 
     func onDeck() async throws -> [Book] {
