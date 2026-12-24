@@ -1,31 +1,35 @@
 import Foundation
 import Security
 
-/// Keeps the server address and login in the keychain. If the keychain refuses
-/// (possible for sideloaded apps), falls back to an encrypted-at-rest file.
-enum ConfigStore {
-    private static let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "RiotReader",
-        kSecAttrAccount as String: "server",
-    ]
+/// Keeps a login in the keychain. If the keychain refuses (possible for
+/// sideloaded apps), falls back to an encrypted-at-rest file.
+struct ConfigStore<Value: Codable> {
+    let account: String
 
-    private static var file: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("server.json")
+    private var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "RiotReader",
+            kSecAttrAccount as String: account,
+        ]
     }
 
-    static func load() -> ServerConfig? {
+    private var file: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("\(account).json")
+    }
+
+    func load() -> Value? {
         var lookup = query
         lookup[kSecReturnData as String] = true
         var item: CFTypeRef?
         let status = SecItemCopyMatching(lookup as CFDictionary, &item)
         let data = status == errSecSuccess ? item as? Data : try? Data(contentsOf: file)
-        return data.flatMap { try? JSONDecoder().decode(ServerConfig.self, from: $0) }
+        return data.flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
     }
 
-    static func save(_ config: ServerConfig) {
-        guard let data = try? JSONEncoder().encode(config) else { return }
+    func save(_ value: Value) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
         delete()
         var item = query
         item[kSecValueData as String] = data
@@ -35,8 +39,13 @@ enum ConfigStore {
         }
     }
 
-    static func delete() {
+    func delete() {
         SecItemDelete(query as CFDictionary)
         try? FileManager.default.removeItem(at: file)
     }
+}
+
+enum Logins {
+    static let komga = ConfigStore<ServerConfig>(account: "server")
+    static let cloud = ConfigStore<CloudConfig>(account: "cloud")
 }

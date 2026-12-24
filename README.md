@@ -1,6 +1,6 @@
 # Riot Reader
 
-A comic reader for iPad. Reads from your own Komga server and from files on the iPad.
+A comic reader for iPad. Reads from your own Komga server, from files on the iPad, and from TorBox or other WebDAV servers.
 Needs iPadOS 17 or later. Komga is optional, 1.20 or later.
 
 ## Install
@@ -38,9 +38,9 @@ The Folders tab needs a key from an admin account, because Komga hides folder pa
 
 Downloads run while the app is open and resume where they stopped.
 
-## Komga and Local
+## Komga, Local and Cloud
 
-The switch at the top moves between your Komga libraries and the comics on the iPad.
+The switch at the top moves between your Komga libraries, the comics on the iPad, and TorBox or another WebDAV server.
 
 Local comics are grouped into series from their file names: `Bleach 3-in-1 Edition v10 (2015) (Digital).cbr` becomes number 10 of *Bleach 3-in-1 Edition*. Files called just `001` take their folder's name. The menu at the top left can group by folder instead, or show only local files or only Komga downloads; each has its own badge. Use **+** to add comics:
 
@@ -50,6 +50,14 @@ Local comics are grouped into series from their file names: `Bleach 3-in-1 Editi
 Works with CBZ, CBR, CB7, CBT, ZIP, RAR and PDF. Password-protected files and old "solid" RAR4 files can't be opened.
 
 In LiveContainer, if the file picker does nothing after you choose something, turn on **Fix File Picker** in the app's settings there. Avoid the one marked "Legacy": it copies whole folders.
+
+### Cloud
+
+- **CBZ** files open straight away: only the pages you look at are fetched, and they are kept so they aren't fetched twice. If the server only sends whole files, the comic is downloaded instead.
+- **CBR, CB7, CBT and PDF** files are downloaded first, then open by themselves.
+- Downloads go to the Local library and continue where they stopped. The app has to stay open.
+- For TorBox, sign in with your API key. The app only reads; it has no way to change or delete anything there.
+- Scroll mode works best with downloaded comics, because page sizes aren't known in advance.
 
 ## What syncs
 

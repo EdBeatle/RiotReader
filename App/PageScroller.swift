@@ -24,6 +24,8 @@ struct PageScroller: UIViewControllerRepresentable {
     let onMove: (Int) -> Void
     let onTap: () -> Void
     let onEnd: () -> Void
+    /// Reports the real size of a page once its image has loaded.
+    let onPage: (Int, CGSize) -> Void
     /// Part of the screen's height moved, up being positive; nil when it ends.
     let onBrightness: (Double?) -> Void
 
@@ -36,6 +38,7 @@ struct PageScroller: UIViewControllerRepresentable {
         controller.onTap = onTap
         controller.onEnd = onEnd
         controller.onBrightness = onBrightness
+        controller.onPage = onPage
         controller.update(layout: layout, index: index)
     }
 }
@@ -46,6 +49,7 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
     var onTap: () -> Void = {}
     var onEnd: () -> Void = {}
     var onBrightness: (Double?) -> Void = { _ in }
+    var onPage: (Int, CGSize) -> Void = { _, _ in }
 
     private var layout: PageLayout
     private var index: Int
@@ -210,10 +214,12 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
         let nearby = [index + 1, index + 2, index - 1].filter(layout.spreads.indices.contains)
         let numbers = nearby.flatMap { layout.spreads[$0].pages }
         let images = self.images, book = layout.book
-        prefetch = Task {
+        prefetch = Task { [weak self] in
             for number in numbers {
                 if Task.isCancelled { return }
-                _ = try? await images.page(book: book, number: number)
+                if let image = try? await images.page(book: book, number: number), !Task.isCancelled {
+                    self?.onPage(number, image.size)
+                }
             }
         }
     }
@@ -312,7 +318,7 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "spread", for: indexPath) as! SpreadCell
         let spread = layout.spreads[item(for: indexPath.item)]
-        cell.show(spread, layout: layout, images: images)
+        cell.show(spread, layout: layout, images: images) { [weak self] in self?.onPage($0, $1) }
         return cell
     }
 
@@ -388,7 +394,7 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         slots = []
     }
 
-    func show(_ spread: Spread, layout: PageLayout, images: ImageLoader) {
+    func show(_ spread: Spread, layout: PageLayout, images: ImageLoader, onPage: @escaping (Int, CGSize) -> Void) {
         clear()
         fit = layout.fit
         autoSingle = layout.autoSingle
@@ -400,6 +406,7 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         slots = spread.pages.map { number in
             let slot = PageSlot(aspect: layout.aspect(ofPage: number), color: UIColor(hex: layout.foreground))
             slot.onAspect = { [weak self] in self?.arrange() }
+            slot.onSize = { onPage(number, $0) }
             slot.load(book: layout.book, number: number, images: images)
             content.addSubview(slot)
             return slot
@@ -495,6 +502,7 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
 final class PageSlot: UIView {
     private(set) var aspect: CGFloat
     var onAspect: () -> Void = {}
+    var onSize: (CGSize) -> Void = { _ in }
 
     private let picture = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .large)
@@ -563,6 +571,7 @@ final class PageSlot: UIView {
             aspect = real
             onAspect()
         }
+        onSize(image.size)
     }
 
     func stop() { task?.cancel() }

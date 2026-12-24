@@ -51,9 +51,9 @@ struct ReaderView: View {
         .statusBarHidden(!showsControls)
         .persistentSystemOverlays(showsControls ? .automatic : .hidden)
         .task { await reader.load() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepAwake }
+        .onAppear { Awake.set("reader", settings.keepAwake) }
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
+            Awake.set("reader", false)
             screen.pause()
             Task { await reader.close() }
         }
@@ -79,6 +79,7 @@ struct ReaderView: View {
             onMove: { reader.moved(to: $0) },
             onTap: { withAnimation(.easeOut(duration: 0.15)) { showsControls.toggle() } },
             onEnd: { withAnimation { reader.reachedEnd() } },
+            onPage: { reader.learned(page: $0, size: $1) },
             onBrightness: { moved in
                 if let moved { screen.change(by: moved * 1.6) } else { screen.settle() }
             }

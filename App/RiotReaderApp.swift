@@ -2,15 +2,23 @@ import SwiftUI
 
 @main
 struct RiotReaderApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model: AppModel
+    @StateObject private var cloud: CloudModel
     @StateObject private var settings = ReaderSettings()
     @StateObject private var shelves = Shelves()
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let model = AppModel()
+        _model = StateObject(wrappedValue: model)
+        _cloud = StateObject(wrappedValue: CloudModel(app: model))
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(cloud)
                 .environmentObject(settings)
                 .environmentObject(shelves)
                 .environment(\.theme, settings.themeName.theme)
@@ -19,7 +27,10 @@ struct RiotReaderApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.flushInBackground() }
-            if phase == .active { model.becameActive() }
+            if phase == .active {
+                model.becameActive()
+                cloud.becameActive()
+            }
         }
     }
 }

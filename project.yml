@@ -9,6 +9,7 @@ targets:
     sources: [App, Core]
     dependencies:
       - sdk: libarchive.tbd
+      - sdk: libz.tbd
     scheme: {}
     settings:
       base:
@@ -20,6 +21,6 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.3"
+        MARKETING_VERSION: "1.4"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGNING_ALLOWED: NO

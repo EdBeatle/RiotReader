@@ -12,7 +12,7 @@ struct StatsView: View {
 
     private var dated: [FinishedComic] { shelves.data.finished.values.sorted { ($1.day, $0.book.title) < ($0.day, $1.book.title) } }
     private var undated: [Book] { (localRead + read).filter { shelves.data.finished[$0.id] == nil } }
-    private var localRead: [Book] { model.comics.map(\.book).filter { $0.readProgress?.completed == true } }
+    private var localRead: [Book] { (model.comics.map(\.book) + model.cloudBooks).filter { $0.readProgress?.completed == true } }
     private var years: [Int] { Set(dated.map(\.day.year) + [Day(Date()).year]).sorted(by: >) }
 
     var body: some View {

@@ -128,6 +128,8 @@ struct PlaceBadge: View {
                 .padding(6)
         } else if model.isDownloaded(book.id) {
             mark("arrow.down.circle.fill", theme.accent, "Downloaded from Komga")
+        } else if book.isLocal && !model.comics.contains(where: { $0.id == book.id }) {
+            mark("icloud.circle.fill", theme.accent, "In the cloud")
         } else if book.isLocal {
             mark("folder.circle.fill", theme.badge ?? theme.accent, "Local file")
         }

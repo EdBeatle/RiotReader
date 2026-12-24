@@ -247,7 +247,7 @@ struct LocalFilters: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 36)
-            .frame(maxWidth: 200)
+            .frame(maxWidth: 180)
             .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
         }
     }

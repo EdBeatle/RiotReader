@@ -61,7 +61,14 @@ actor ImageLoader {
     private static func key(_ book: Book, _ number: Int) -> String { "page-\(book.id)-\(book.lastModified ?? "")-\(number)" }
 
     private func original(book: Book, number: Int) async throws -> Data {
-        if book.isLocal { return try await local.pageData(book.id, number: number) }
+        if book.isLocal {
+            // Pages from the cloud are kept, so they are only fetched once.
+            guard await local.isInCloud(book.id) else { return try await local.pageData(book.id, number: number) }
+            let local = self.local
+            return try await Self.data(key: Self.key(book, number), store: store) {
+                try await local.pageData(book.id, number: number)
+            }
+        }
         if let saved = await store.downloadedPage(book: book.id, page: number) { return saved }
         let client = self.client
         return try await Self.data(key: Self.key(book, number), store: store) {

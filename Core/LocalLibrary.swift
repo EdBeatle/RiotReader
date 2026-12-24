@@ -27,6 +27,14 @@ actor LocalLibrary {
         var sources: [LocalSource] = []
         var pages: [String: [IndexedPage]] = [:]
         var progress: [String: ReadProgress] = [:]
+        /// Optional so that files saved by older versions still load.
+        var cloud: [String: CloudComic]?
+    }
+
+    /// A comic read straight from a server.
+    private struct CloudComic: Codable {
+        var item: CloudItem
+        var pages: [RemotePage]
     }
 
     private let file: URL
@@ -34,6 +42,9 @@ actor LocalLibrary {
     private var saved: Saved
     private var roots: [String: URL] = [:]
     private var found: [LocalComic] = []
+    /// Comics seen while browsing the cloud. Only opened ones are saved.
+    private var offered: [String: CloudItem] = [:]
+    private var cloud: WebDAVClient?
     private var open: [(id: String, comic: ComicFile)] = []
 
     init(file: URL, importFolder: URL) {
@@ -163,12 +174,17 @@ actor LocalLibrary {
     }
 
     private func comic(_ id: String) -> LocalComic? { found.first { $0.id == id } }
-    func book(_ id: String) -> Book? { comics().first { $0.id == id }?.book }
+    func book(_ id: String) -> Book? {
+        comics().first { $0.id == id }?.book ?? cloudItem(id).map(makeBook)
+    }
 
     /// The next number in the same series, wherever its file is.
     func nextBook(after id: String) -> Book? {
-        guard let current = comic(id) else { return nil }
-        let series = comics().map(\.book).filter { $0.seriesId == current.book.seriesId }.sorted(by: ComicGroup.inOrder)
+        guard let current = book(id) else { return nil }
+        let local = comics().map(\.book), known = Set(local.map(\.id))
+        // Comics from the cloud count too, unless they're also on the iPad.
+        let remote = cloud == nil ? [] : Set(offered.keys).union(saved.cloud?.keys.map { $0 } ?? []).subtracting(known).compactMap(book)
+        let series = (local + remote).filter { $0.seriesId == current.seriesId }.sorted(by: ComicGroup.inOrder)
         guard let index = series.firstIndex(where: { $0.id == id }), index + 1 < series.count else { return nil }
         return series[index + 1]
     }
@@ -201,6 +217,18 @@ actor LocalLibrary {
                     readProgress: saved.progress[id])
     }
 
+    private func makeBook(_ item: CloudItem) -> Book {
+        let raw = (item.name as NSString).deletingPathExtension
+        let folder = item.url.deletingLastPathComponent().lastPathComponent
+        let name = ComicName(file: raw, folder: folder.isEmpty || folder == "/" ? raw : folder)
+        let count = saved.cloud?[item.comicID]?.pages.count ?? 0
+        return Book(id: item.comicID, seriesId: Self.localPrefix + "series-" + Self.hash(ComicName.key(name.series)),
+                    seriesTitle: name.series, libraryId: "cloud", name: raw, sizeBytes: item.size, lastModified: item.modified,
+                    media: Media(status: nil, mediaType: item.type.uppercased(), mediaProfile: nil, pagesCount: count, epubDivinaCompatible: nil),
+                    metadata: BookMetadata(title: name.title, number: name.number, summary: nil, releaseDate: nil),
+                    readProgress: saved.progress[item.comicID])
+    }
+
     private func media(_ id: String, type: String?) -> Media {
         Media(status: nil, mediaType: type, mediaProfile: nil, pagesCount: saved.pages[id]?.count ?? 0, epubDivinaCompatible: nil)
     }
@@ -209,7 +237,11 @@ actor LocalLibrary {
 
     /// Lists the pages, opening the file only the first time.
     func pages(_ id: String) async throws -> [BookPage] {
-        try await index(id).enumerated().map { offset, page in
+        if isInCloud(id) {
+            // Page sizes are only known once each page has been fetched.
+            return try await cloudPages(id).indices.map { BookPage(number: $0 + 1, mediaType: nil, width: nil, height: nil) }
+        }
+        return try await index(id).enumerated().map { offset, page in
             BookPage(number: offset + 1, mediaType: nil, width: page.width, height: page.height)
         }
     }
@@ -223,6 +255,11 @@ actor LocalLibrary {
     }
 
     func pageData(_ id: String, number: Int) async throws -> Data {
+        if isInCloud(id) {
+            let pages = try await cloudPages(id)
+            guard pages.indices.contains(number - 1) else { throw ComicFileError.missing }
+            return try await remote(id).data(for: pages[number - 1])
+        }
         let pages = try await index(id)
         guard pages.indices.contains(number - 1) else { throw ComicFileError.missing }
         return try await comicFile(id).data(for: pages[number - 1])
@@ -235,6 +272,66 @@ actor LocalLibrary {
         open.append((id, file))
         if open.count > 4 { open.removeFirst() }
         return file
+    }
+
+    // MARK: Cloud
+
+    func connect(to client: WebDAVClient?) {
+        cloud = client
+        offered = [:]
+    }
+
+    func offer(_ items: [CloudItem]) {
+        for item in items where item.isStreamable { offered[item.comicID] = item }
+    }
+
+    /// Comics that were opened from the cloud and aren't on the iPad.
+    func cloudBooks() -> [Book] {
+        (saved.cloud ?? [:]).values.map(\.item).filter { isInCloud($0.comicID) }.map(makeBook)
+    }
+
+    /// True for a cloud comic that has not been downloaded.
+    func isInCloud(_ id: String) -> Bool { comic(id) == nil && cloudItem(id) != nil }
+
+    private func cloudItem(_ id: String) -> CloudItem? { offered[id] ?? saved.cloud?[id]?.item }
+
+    private func cloudPages(_ id: String) async throws -> [RemotePage] {
+        if let known = saved.cloud?[id]?.pages { return known }
+        guard let item = cloudItem(id) else { throw ComicFileError.missing }
+        let pages = try await remote(id).pages()
+        saved.cloud = (saved.cloud ?? [:]).merging([id: CloudComic(item: item, pages: pages)]) { _, new in new }
+        save()
+        return pages
+    }
+
+    private func remote(_ id: String) throws -> RemoteZip {
+        guard let item = cloudItem(id) else { throw ComicFileError.missing }
+        guard let cloud else { throw CloudError.unreachable }
+        return RemoteZip(size: item.size) { try await cloud.read(item.url, $0) }
+    }
+
+    /// Moves a finished download into the imported comics and returns its ID.
+    /// Keeps the name of its folder, which may name the series.
+    func adopt(_ file: URL, as item: CloudItem) throws -> String {
+        let size = Self.size(of: file)
+        let id = Self.identifier(name: item.name, size: Int64(size))
+        let parent = item.url.deletingLastPathComponent().lastPathComponent
+        var folder = importFolder.appendingPathComponent("Cloud")
+        if !parent.isEmpty, parent != "/" { folder = folder.appendingPathComponent(parent) }
+        var target = folder.appendingPathComponent(item.name)
+        if FileManager.default.fileExists(atPath: target.path) {
+            if Self.size(of: target) == size {
+                try? FileManager.default.removeItem(at: file)
+                return id
+            }
+            // Same name, different comic: keep both.
+            folder = folder.appendingPathComponent(String(size))
+            target = folder.appendingPathComponent(item.name)
+            try? FileManager.default.removeItem(at: target)
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: file, to: target)
+        return id
     }
 
     // MARK: Progress

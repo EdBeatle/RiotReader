@@ -5,16 +5,18 @@ enum Place: Hashable {
     case library(Library)
 }
 
-enum LibraryMode: String, CaseIterable { case komga = "Komga", local = "Local" }
+enum LibraryMode: String, CaseIterable { case komga = "Komga", local = "Local", cloud = "Cloud" }
 
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var cloud: CloudModel
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("libraryMode") private var mode = LibraryMode.komga
     @State private var place: Place? = .home
     @State private var path = NavigationPath()
     @State private var localPath = NavigationPath()
+    @State private var cloudPath = NavigationPath()
     @State private var localSearch = ""
 
     var body: some View {
@@ -25,10 +27,14 @@ struct MainView: View {
                 if model.config == nil { SetupView() } else { komga }
             case .local:
                 local
+            case .cloud:
+                CloudView(path: $cloudPath)
             }
         }
         .background { Backdrop() }
     }
+
+    private var hasCloud: Bool { cloud.config != nil }
 
     // MARK: Top bar
 
@@ -43,7 +49,10 @@ struct MainView: View {
             } else {
                 ZStack {
                     if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
-                    modeSwitch.frame(width: 220)
+                    if mode == .cloud, cloudPath.isEmpty, hasCloud {
+                        HStack { Spacer(); shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) } }
+                    }
+                    modeSwitch.frame(width: 270)
                 }
             }
         }
@@ -62,15 +71,15 @@ struct MainView: View {
     private var localButtons: some View {
         HStack(spacing: 2) {
             AddMenu()
-            shortcut("Reading List", "bookmark", .readingList)
-            shortcut("Favorites", "heart", .favorites)
-            shortcut("Stats", "chart.bar", .stats)
-            shortcut("Settings", "gearshape", .settings)
+            shortcut("Reading List", "bookmark") { localPath.append(Place.readingList) }
+            shortcut("Favorites", "heart") { localPath.append(Place.favorites) }
+            shortcut("Stats", "chart.bar") { localPath.append(Place.stats) }
+            shortcut("Settings", "gearshape") { localPath.append(Place.settings) }
         }
     }
 
-    private func shortcut(_ title: String, _ icon: String, _ place: Place) -> some View {
-        Button { localPath.append(place) } label: {
+    private func shortcut(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Label(title, systemImage: icon).labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
         }
     }

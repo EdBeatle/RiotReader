@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <string.h>
+#include <zlib.h>
 
 struct archive;
 struct archive_entry;
@@ -20,5 +22,20 @@ const char *archive_error_string(struct archive *);
 const char *archive_entry_pathname(struct archive_entry *);
 const char *archive_entry_pathname_utf8(struct archive_entry *);
 mode_t archive_entry_filetype(struct archive_entry *);
+
+/// Unpacks one deflated ZIP entry. Returns the number of bytes written, or -1.
+static inline long riot_inflate(const uint8_t *source, size_t length, uint8_t *output, size_t capacity) {
+    z_stream stream;
+    memset(&stream, 0, sizeof stream);
+    if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) return -1;
+    stream.next_in = (Bytef *)source;
+    stream.avail_in = (uInt)length;
+    stream.next_out = output;
+    stream.avail_out = (uInt)capacity;
+    int status = inflate(&stream, Z_FINISH);
+    long written = (long)stream.total_out;
+    inflateEnd(&stream);
+    return status == Z_STREAM_END ? written : -1;
+}
 
 #endif

@@ -148,6 +148,15 @@ final class ReaderModel: ObservableObject {
         index = SpreadBuilder.index(of: page, in: spreads)
     }
 
+    /// Comics read from the cloud don't list page sizes, so wide pages are
+    /// noticed as they load, usually two pages before you reach them.
+    func learned(page: Int, size: CGSize) {
+        guard pages.indices.contains(page - 1), pages[page - 1].width == nil, size.width > size.height,
+              direction != .vertical else { return }
+        pages[page - 1] = BookPage(number: page, mediaType: pages[page - 1].mediaType, width: Int(size.width), height: Int(size.height))
+        rebuild()
+    }
+
     // MARK: Moving
 
     func moved(to newIndex: Int) {

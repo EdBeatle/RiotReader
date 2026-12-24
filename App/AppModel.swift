@@ -8,7 +8,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var connectionError: String?
     @Published private(set) var downloads: [PageStore.Download] = []
     /// Books being downloaded, from 0 to 1.
-    @Published private(set) var downloading: [String: Double] = [:]
+    @Published private(set) var downloading: [String: Double] = [:] {
+        didSet { Awake.set("komga", !downloading.isEmpty) }
+    }
     @Published private(set) var downloadError: String?
     /// Goes up when read progress changes, so visible lists reload.
     @Published private(set) var refresh = 0
@@ -18,6 +20,8 @@ final class AppModel: ObservableObject {
     let progress: ProgressSync
     let local: LocalLibrary
     @Published private(set) var comics: [LocalComic] = []
+    /// Comics opened from the cloud without downloading them.
+    @Published private(set) var cloudBooks: [Book] = []
     @Published private(set) var folders: [LocalSource] = []
     @Published private(set) var brokenFolders: Set<String> = []
     @Published private(set) var adding = false
@@ -39,7 +43,7 @@ final class AppModel: ObservableObject {
         local = LocalLibrary(file: support.appendingPathComponent("local.json"),
                              importFolder: documents.appendingPathComponent("Comics"))
         images = ImageLoader(client: nil, store: store, local: local)
-        if let saved = ConfigStore.load() { use(saved) }
+        if let saved = Logins.komga.load() { use(saved) }
         Task { await reloadDownloads() }
     }
 
@@ -55,7 +59,7 @@ final class AppModel: ObservableObject {
     /// Checks the details before saving them, so a typo never locks you out.
     func signIn(_ config: ServerConfig) async throws {
         try await KomgaClient(config: config).connect()
-        ConfigStore.save(config)
+        Logins.komga.save(config)
         use(config)
         await reload()
     }
@@ -63,7 +67,7 @@ final class AppModel: ObservableObject {
     func signOut() {
         for task in downloadTasks.values { task.cancel() }
         downloadQueue = []
-        ConfigStore.delete()
+        Logins.komga.delete()
         config = nil
         client = nil
         libraries = []
@@ -103,7 +107,7 @@ final class AppModel: ObservableObject {
 
     func progressChanged() {
         Task {
-            comics = await local.comics()
+            await syncLocal()
             refresh += 1
         }
     }
@@ -116,7 +120,7 @@ final class AppModel: ObservableObject {
             } else {
                 await local.clearProgress(book.id)
             }
-            comics = await local.comics()
+            await syncLocal()
             refresh += 1
             return
         }
@@ -145,9 +149,14 @@ final class AppModel: ObservableObject {
 
     // MARK: Local comics
 
+    func syncLocal() async {
+        comics = await local.comics()
+        cloudBooks = await local.cloudBooks()
+    }
+
     func scanLocal() async {
         _ = await local.scan()
-        comics = await local.comics()
+        await syncLocal()
         folders = await local.sources
         brokenFolders = await local.unreachable()
     }
