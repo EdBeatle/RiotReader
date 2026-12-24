@@ -65,7 +65,7 @@ struct SetupView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(theme.background)
+            .background { Backdrop() }
             .navigationTitle("Riot Reader")
         }
     }

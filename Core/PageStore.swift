@@ -88,6 +88,13 @@ actor PageStore {
         try? save(saved)
     }
 
+    func setRead(book: String, read: Bool) {
+        guard var saved = download(book) else { return }
+        saved.book.readProgress = read
+            ? ReadProgress(page: saved.book.media.pagesCount, completed: true, lastModified: nil) : nil
+        try? save(saved)
+    }
+
     func hasPage(book: String, page: Int) -> Bool {
         FileManager.default.fileExists(atPath: pageFile(book, page).path)
     }

@@ -1,8 +1,9 @@
 import SwiftUI
 
-enum FitMode: String, CaseIterable { case page, width, height
+enum FitMode: String, CaseIterable { case automatic, page, width, height
     var label: String {
         switch self {
+        case .automatic: return "Automatic"
         case .page: return "Whole page"
         case .width: return "Width"
         case .height: return "Height"
@@ -40,28 +41,16 @@ enum Direction: String, CaseIterable { case leftToRight, rightToLeft, vertical
     }
 }
 
-struct Adjustments: Equatable, Hashable {
-    var brightness = 0.0
-    var contrast = 1.0
-    var whiteBalance = false
-    var isNeutral: Bool { self == Adjustments() }
-}
-
 @MainActor
 final class ReaderSettings: ObservableObject {
     @AppStorage("theme") var themeName = ThemeName.komgaDark
-    @AppStorage("fit") var fit = FitMode.page
+    @AppStorage("fitMode") var fit = FitMode.automatic
     @AppStorage("spreads") var spreads = SpreadMode.automatic
     @AppStorage("tapZones") var tapZones = true
+    @AppStorage("scrollFirst") var scrollFirst = true
     @AppStorage("animateTurns") var animateTurns = true
     @AppStorage("keepAwake") var keepAwake = true
     @AppStorage("brightness") var brightness = 0.0
-    @AppStorage("contrast") var contrast = 1.0
-    @AppStorage("whiteBalance") var whiteBalance = false
-
-    var adjustments: Adjustments {
-        Adjustments(brightness: brightness, contrast: contrast, whiteBalance: whiteBalance)
-    }
 }
 
 /// Choices that belong to one series or book rather than to the whole app.

@@ -32,10 +32,18 @@ The Folders tab needs a key from an admin account, because Komga hides folder pa
 | Arrow keys or space | Turn the page |
 | Touch and hold a cover | Download, or mark as read |
 
+**Automatic fit** makes portrait pages fill the width, and wide pages (including two-page spreads) fill the height. When part of a page is off screen, a tap shows the rest before turning. Both can be changed.
+
 Downloads run while the app is open and resume where they stopped.
+
+## What syncs
+
+Page progress and read or unread marks go both ways with Komga. Anything done offline is sent the next time the app connects.
+
+Favorites, the reading list and finish dates stay on the iPad. Deleting the app deletes them.
 
 ## Where things are
 
-- `Core/`: Komga connection, page pairing, folders, downloads, progress
+- `Core/`: Komga connection, page pairing, folders, downloads, progress, shelves
 - `App/`: screens and the reader
 - `project.yml`: app name, version and identifier

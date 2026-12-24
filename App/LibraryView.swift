@@ -167,7 +167,7 @@ struct FolderView: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        FolderContents(folder: folder).background(theme.background).navigationTitle(folder.name)
+        FolderContents(folder: folder).background { Backdrop() }.navigationTitle(folder.name)
     }
 }
 
@@ -274,7 +274,7 @@ struct CollectionView: View {
             }
         }
         .overlay { if let error { Notice(title: "Couldn't load", icon: "wifi.slash", message: error) } }
-        .background(theme.background)
+        .background { Backdrop() }
         .navigationTitle(collection.name)
         .task(id: model.refresh) {
             guard let client = model.client else { return }
@@ -291,6 +291,7 @@ struct CollectionView: View {
 
 struct SeriesView: View {
     let series: Series
+    @EnvironmentObject private var shelves: Shelves
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     @State private var books: [Book] = []
@@ -318,9 +319,21 @@ struct SeriesView: View {
                 }
             }
         }
-        .background(theme.background)
+        .background { Backdrop() }
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { shelves.toggleListed(.series(series)) } label: {
+                    Label("Reading List", systemImage: shelves.isListed(.series(series)) ? "bookmark.fill" : "bookmark")
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { shelves.toggleFavorite(.series(series)) } label: {
+                    Label("Favorite", systemImage: shelves.isFavorite(.series(series)) ? "heart.fill" : "heart")
+                }
+            }
+        }
         .task(id: model.refresh) { await load() }
     }
 

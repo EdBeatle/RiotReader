@@ -4,6 +4,7 @@ import SwiftUI
 struct RiotReaderApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var settings = ReaderSettings()
+    @StateObject private var shelves = Shelves()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -11,6 +12,7 @@ struct RiotReaderApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(settings)
+                .environmentObject(shelves)
                 .environment(\.theme, settings.themeName.theme)
                 .preferredColorScheme(settings.themeName.theme.isDark ? .dark : .light)
                 .tint(settings.themeName.theme.accent)

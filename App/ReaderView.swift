@@ -9,6 +9,8 @@ struct ReaderView: View {
     @State private var showsControls = false
     @State private var showsOptions = false
     @State private var scrubbing: Double?
+    @State private var dating = false
+    @EnvironmentObject private var shelves: Shelves
 
     init(book: Book, app: AppModel) {
         _reader = StateObject(wrappedValue: ReaderModel(book: book, app: app))
@@ -33,6 +35,7 @@ struct ReaderView: View {
         .overlay(alignment: .top) { if showsControls || reader.spreads.isEmpty { topBar } }
         .overlay(alignment: .bottom) { if showsControls && !reader.pages.isEmpty { bottomBar } }
         .overlay { if reader.atEnd { endCard } }
+        .sheet(isPresented: $dating) { FinishDateSheet(book: reader.book) }
         .statusBarHidden(!showsControls)
         .persistentSystemOverlays(showsControls ? .automatic : .hidden)
         .task { await reader.load() }
@@ -54,9 +57,9 @@ struct ReaderView: View {
     private var scroller: some View {
         PageScroller(
             layout: PageLayout(book: reader.book, pages: reader.pages, spreads: reader.spreads,
-                               direction: reader.direction, fit: settings.fit, adjustments: settings.adjustments,
+                               direction: reader.direction, fit: settings.fit, brightness: settings.brightness,
                                background: theme.pageHex, foreground: theme.secondaryHex,
-                               tapZones: settings.tapZones, animated: settings.animateTurns),
+                               tapZones: settings.tapZones, scrollFirst: settings.scrollFirst, animated: settings.animateTurns),
             index: reader.index,
             images: reader.images,
             onMove: { reader.moved(to: $0) },
@@ -130,6 +133,10 @@ struct ReaderView: View {
                 } else {
                     Text("You've reached the end").font(.headline)
                 }
+                Button { dating = true } label: {
+                    Label(shelves.finishDay(reader.book.id).map { "Finished " + $0.date.formatted(date: .abbreviated, time: .omitted) }
+                          ?? "Set date finished", systemImage: "calendar")
+                }
                 Button("Close book") { dismiss() }
                 Button("Back to the page") { reader.atEnd = false }
             }
@@ -146,7 +153,6 @@ struct ReaderOptions: View {
     @EnvironmentObject private var settings: ReaderSettings
     // Held here while dragging, so pages are only redrawn on release.
     @State private var brightness = 0.0
-    @State private var contrast = 1.0
 
     var body: some View {
         Form {
@@ -163,25 +169,14 @@ struct ReaderOptions: View {
                 Toggle("Shift pairs by one page", isOn: $reader.shifted)
                     .disabled(!reader.double || reader.direction == .vertical)
             }
-            Section("Picture") {
-                Toggle("Whiten yellowed paper", isOn: $settings.whiteBalance)
-                VStack(alignment: .leading) {
-                    Text("Brightness")
-                    Slider(value: $brightness, in: -0.3...0.3, onEditingChanged: { if !$0 { settings.brightness = brightness } })
-                        .accessibilityLabel("Brightness")
-                }
-                VStack(alignment: .leading) {
-                    Text("Contrast")
-                    Slider(value: $contrast, in: 0.7...1.5, onEditingChanged: { if !$0 { settings.contrast = contrast } })
-                        .accessibilityLabel("Contrast")
-                }
-                Button("Reset picture") {
-                    settings.whiteBalance = false
+            Section("Brightness") {
+                Slider(value: $brightness, in: -0.3...0.3, onEditingChanged: { if !$0 { settings.brightness = brightness } })
+                    .accessibilityLabel("Brightness")
+                Button("Reset") {
                     settings.brightness = 0
-                    settings.contrast = 1
                     brightness = 0
-                    contrast = 1
                 }
+                .disabled(settings.brightness == 0)
             }
             Section("Theme") {
                 Picker("Theme", selection: $settings.themeName) { ForEach(ThemeName.allCases) { Text($0.label).tag($0) } }
@@ -189,7 +184,6 @@ struct ReaderOptions: View {
         }
         .onAppear {
             brightness = settings.brightness
-            contrast = settings.contrast
         }
     }
 }

@@ -8,10 +8,11 @@ struct PageLayout: Equatable {
     var spreads: [Spread]
     var direction: Direction
     var fit: FitMode
-    var adjustments: Adjustments
+    var brightness: Double
     var background: UInt32
     var foreground: UInt32
     var tapZones: Bool
+    var scrollFirst: Bool
     var animated: Bool
 }
 
@@ -178,6 +179,9 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
             if !layout.animated { settled() }
             return
         }
+        // Show the rest of a page that doesn't fit before leaving it.
+        if layout.scrollFirst, let cell = collection.cellForItem(at: IndexPath(item: item(for: index), section: 0)) as? SpreadCell,
+           cell.showMore(step, animated: layout.animated) { return }
         let new = index + step
         guard new >= 0 else { return }
         guard new < layout.spreads.count else { onEnd(); return }
@@ -191,11 +195,11 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
         prefetch?.cancel()
         let nearby = [index + 1, index + 2, index - 1].filter(layout.spreads.indices.contains)
         let numbers = nearby.flatMap { layout.spreads[$0].pages }
-        let images = self.images, book = layout.book, adjustments = layout.adjustments
+        let images = self.images, book = layout.book, brightness = layout.brightness
         prefetch = Task {
             for number in numbers {
                 if Task.isCancelled { return }
-                _ = try? await images.page(book: book, number: number, adjustments: adjustments)
+                _ = try? await images.page(book: book, number: number, brightness: brightness)
             }
         }
     }
@@ -280,6 +284,11 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
         return cell
     }
 
+    /// A page you come back to starts at its top again, not where you left it.
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? SpreadCell)?.resetPosition()
+    }
+
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> CGSize {
         let bounds = view.bounds.size
@@ -354,7 +363,7 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         slots = spread.pages.map { number in
             let slot = PageSlot(aspect: layout.aspect(ofPage: number), color: UIColor(hex: layout.foreground))
             slot.onAspect = { [weak self] in self?.arrange() }
-            slot.load(book: layout.book, number: number, adjustments: layout.adjustments, images: images)
+            slot.load(book: layout.book, number: number, brightness: layout.brightness, images: images)
             content.addSubview(slot)
             return slot
         }
@@ -378,6 +387,9 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         let aspect = slots.reduce(0) { $0 + $1.aspect }
         let height: CGFloat
         switch isVertical ? FitMode.page : fit {
+        case .automatic:
+            // Portrait pages fill the width; wide ones, pairs included, fill the height.
+            height = aspect > 1 ? bounds.height : bounds.width / aspect
         case .page: height = min(bounds.height, bounds.width / aspect)
         case .width: height = bounds.width / aspect
         case .height: height = bounds.height
@@ -394,6 +406,32 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         // Start at the top, on the side where reading starts.
         let startX = isReversed ? max(-scroll.contentInset.left, x - bounds.width) : -scroll.contentInset.left
         scroll.contentOffset = CGPoint(x: startX, y: -scroll.contentInset.top)
+    }
+
+    func resetPosition() {
+        if laidOutSize != .zero { arrange() }
+    }
+
+    /// Moves on within an oversized page: down first, then sideways in reading
+    /// order. Returns false when there is nothing left to show in that direction.
+    func showMore(_ step: Int, animated: Bool) -> Bool {
+        guard !isVertical, scroll.zoomScale <= 1.01 else { return false }
+        let slack: CGFloat = 8
+        var target = scroll.contentOffset
+        let maxY = scroll.contentSize.height - scroll.bounds.height
+        let maxX = scroll.contentSize.width - scroll.bounds.width
+        let hiddenY = step > 0 ? maxY - target.y : target.y
+        let goesRight = (step > 0) != isReversed
+        let hiddenX = goesRight ? maxX - target.x : target.x
+        if maxY > slack, hiddenY > slack {
+            target.y += CGFloat(step) * min(hiddenY, scroll.bounds.height * 0.85)
+        } else if maxX > slack, hiddenX > slack {
+            target.x += (goesRight ? 1 : -1) * min(hiddenX, scroll.bounds.width * 0.85)
+        } else {
+            return false
+        }
+        scroll.setContentOffset(target, animated: animated)
+        return true
     }
 
     private func center() {
@@ -452,12 +490,12 @@ final class PageSlot: UIView {
         retry.frame = CGRect(x: 20, y: bounds.midY - 100, width: max(0, bounds.width - 40), height: 200)
     }
 
-    func load(book: Book, number: Int, adjustments: Adjustments, images: ImageLoader) {
+    func load(book: Book, number: Int, brightness: Double, images: ImageLoader) {
         isAccessibilityElement = false
         picture.isAccessibilityElement = true
         picture.accessibilityLabel = "Page \(number)"
         reload = { [weak self] in
-            self?.start { try await images.page(book: book, number: number, adjustments: adjustments) }
+            self?.start { try await images.page(book: book, number: number, brightness: brightness) }
         }
         reload()
     }

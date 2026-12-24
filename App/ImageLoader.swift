@@ -12,7 +12,6 @@ actor ImageLoader {
     private let store: PageStore
     private let memory = NSCache<NSString, UIImage>()
     private var running: [String: Task<UIImage, Error>] = [:]
-    /// Works in plain sRGB so the white balance gains, measured on sRGB pixels, fit.
     private static let context = CIContext(options: [
         .cacheIntermediates: false,
         .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB) as Any,
@@ -38,10 +37,10 @@ actor ImageLoader {
         }
     }
 
-    func page(book: Book, number: Int, adjustments: Adjustments) async throws -> UIImage {
+    func page(book: Book, number: Int, brightness: Double) async throws -> UIImage {
         let client = self.client, store = self.store
         let key = "page-\(book.id)-\(book.lastModified ?? "")-\(number)"
-        return try await image(key: "\(key)-\(adjustments.hashValue)") {
+        return try await image(key: "\(key)-\(brightness)") {
             let data: Data
             if let saved = await store.downloadedPage(book: book.id, page: number) {
                 data = saved
@@ -51,7 +50,7 @@ actor ImageLoader {
                     return try await client.pageImage(book: book.id, page: number)
                 }
             }
-            return Self.adjust(try Self.decode(data, longest: 3400), adjustments)
+            return Self.brighten(try Self.decode(data, longest: 3400), by: brightness)
         }
     }
 
@@ -99,43 +98,14 @@ actor ImageLoader {
         return UIImage(cgImage: image)
     }
 
-    private static func adjust(_ image: UIImage, _ adjustments: Adjustments) -> UIImage {
-        guard !adjustments.isNeutral, let original = image.cgImage else { return image }
-        var result = CIImage(cgImage: original)
-        if adjustments.whiteBalance {
-            let gains = WhiteBalance.gains(rgba: sample(original))
-            if !gains.isNeutral {
-                result = result.applyingFilter("CIColorMatrix", parameters: [
-                    "inputRVector": CIVector(x: gains.red, y: 0, z: 0, w: 0),
-                    "inputGVector": CIVector(x: 0, y: gains.green, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 0, y: 0, z: gains.blue, w: 0),
-                ])
-            }
-        }
-        if adjustments.brightness != 0 || adjustments.contrast != 1 {
-            result = result.applyingFilter("CIColorControls", parameters: [
-                kCIInputBrightnessKey: adjustments.brightness,
-                kCIInputContrastKey: adjustments.contrast,
-            ])
-        }
+    private static func brighten(_ image: UIImage, by amount: Double) -> UIImage {
+        guard amount != 0, let original = image.cgImage else { return image }
+        let result = CIImage(cgImage: original)
+            .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: amount])
         let space = CGColorSpace(name: CGColorSpace.sRGB)
         guard let output = context.createCGImage(result, from: result.extent, format: .RGBA8, colorSpace: space) else {
             return image
         }
         return UIImage(cgImage: output)
-    }
-
-    /// A 128-pixel-wide copy is plenty to find the paper colour.
-    private static func sample(_ image: CGImage) -> [UInt8] {
-        let width = 128
-        let height = max(1, min(512, image.height * width / max(1, image.width)))
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        pixels.withUnsafeMutableBytes { buffer in
-            let canvas = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                                   bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            canvas?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        return pixels
     }
 }

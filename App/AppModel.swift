@@ -93,28 +93,28 @@ final class AppModel: ObservableObject {
 
     func progressChanged() { refresh += 1 }
 
+    /// Marks are queued like page turns, so they also work without a connection.
     func mark(_ book: Book, read: Bool) async {
-        guard let client else { return }
-        await progress.discard(book: book.id)
-        do {
-            if read {
-                try await client.setProgress(book: book.id, page: book.media.pagesCount, completed: true)
-            } else {
-                try await client.clearProgress(book: book.id)
-            }
-        } catch {
-            connectionError = error.localizedDescription
+        if read {
+            await progress.record(book: book.id, page: book.media.pagesCount, completed: true)
+        } else {
+            await progress.markUnread(book: book.id)
         }
-        refresh += 1
+        await store.setRead(book: book.id, read: read)
+        await sendMarks()
     }
 
     func mark(_ series: Series, read: Bool) async {
-        guard let client else { return }
-        do {
-            try await client.setSeriesRead(series.id, read: read)
-        } catch {
-            connectionError = error.localizedDescription
+        await progress.mark(series: series.id, read: read)
+        for item in downloads where item.book.seriesId == series.id {
+            await store.setRead(book: item.id, read: read)
         }
+        await sendMarks()
+    }
+
+    private func sendMarks() async {
+        if let client { await progress.flush(using: client, checkServer: false) }
+        await reloadDownloads()
         refresh += 1
     }
 

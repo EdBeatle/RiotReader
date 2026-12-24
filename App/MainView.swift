@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Place: Hashable {
-    case home, search, downloads, settings
+    case home, search, readingList, favorites, stats, downloads, settings
     case library(Library)
 }
 
@@ -16,6 +16,9 @@ struct MainView: View {
             List(selection: $place) {
                 Label("Home", systemImage: "house").tag(Place.home)
                 Label("Search", systemImage: "magnifyingglass").tag(Place.search)
+                Label("Reading List", systemImage: "bookmark").tag(Place.readingList)
+                Label("Favorites", systemImage: "heart").tag(Place.favorites)
+                Label("Stats", systemImage: "chart.bar").tag(Place.stats)
                 Label("Downloads", systemImage: "arrow.down.circle").tag(Place.downloads)
                 Section("Libraries") {
                     ForEach(model.libraries) { library in
@@ -33,7 +36,7 @@ struct MainView: View {
             NavigationStack(path: $path) {
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(theme.background)
+                    .background { Backdrop() }
                     .navigationDestination(for: Series.self) { SeriesView(series: $0) }
                     .navigationDestination(for: SeriesCollection.self) { CollectionView(collection: $0) }
                     .navigationDestination(for: FolderNode.self) { FolderView(folder: $0) }
@@ -47,6 +50,9 @@ struct MainView: View {
         switch place ?? .home {
         case .home: HomeView()
         case .search: SearchView()
+        case .readingList: ReadingListView()
+        case .favorites: FavoritesView()
+        case .stats: StatsView()
         case .downloads: DownloadsView()
         case .settings: SettingsView()
         case .library(let library): LibraryView(library: library).id(library.id)

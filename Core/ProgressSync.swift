@@ -1,15 +1,19 @@
 import Foundation
 
-/// Saves reading progress on the device first, then sends it to Komga. Whatever
-/// can't be sent (offline, app closed) waits for the next chance.
+/// Saves reading progress and read marks on the device first, then sends them
+/// to Komga. Whatever can't be sent (offline, app closed) waits its turn.
 actor ProgressSync {
     struct Entry: Codable, Equatable, Sendable {
         var page: Int
         var completed: Bool
         var date: Date
+        /// Set when the item was marked as unread.
+        var unread: Bool?
     }
 
+    private static let seriesPrefix = "series:"
     private let file: URL
+    /// Keyed by book ID, or by series ID with a prefix.
     private var pending: [String: Entry]
 
     init(file: URL) {
@@ -26,37 +30,69 @@ actor ProgressSync {
         save()
     }
 
-    func discard(book: String) {
-        pending[book] = nil
+    func markUnread(book: String, date: Date = Date()) {
+        pending[book] = Entry(page: 0, completed: false, date: date, unread: true)
         save()
     }
 
-    /// - Parameter checkServer: skip entries that were read further on another
-    ///   device since. Not needed for the book being read right now.
+    func mark(series: String, read: Bool, date: Date = Date()) {
+        pending[Self.seriesPrefix + series] = Entry(page: 0, completed: read, date: date, unread: !read)
+        save()
+    }
+
+    /// - Parameter checkServer: skip entries for books that were read on
+    ///   another device since. Not needed for the book being read right now.
     func flush(using client: KomgaClient, checkServer: Bool = true) async {
-        for (book, entry) in pending {
-            do {
-                if checkServer, let theirs = try await client.book(book).readProgress,
-                   let changed = theirs.lastModified.flatMap(Self.date(from:)), changed > entry.date {
-                    finish(book, entry)
-                    continue
+        // Oldest first, so "series read, then one book unread" ends up right.
+        var queue = pending.sorted { $0.value.date < $1.value.date }
+        if checkServer {
+            // Compare everything before sending anything, because sending a
+            // series mark changes the dates of its books on the server.
+            var outdated: Set<String> = []
+            for (key, entry) in queue where !key.hasPrefix(Self.seriesPrefix) {
+                do {
+                    if let changed = try await client.book(key).readProgress?.lastModified.flatMap(Self.date(from:)),
+                       changed > entry.date {
+                        outdated.insert(key)
+                        finish(key, entry)
+                    }
+                } catch KomgaError.notFound {
+                    outdated.insert(key)
+                    finish(key, entry)     // the book is gone from the server
+                } catch {
+                    return
                 }
-                try await client.setProgress(book: book, page: entry.page, completed: entry.completed)
-                finish(book, entry)
+            }
+            queue.removeAll { outdated.contains($0.key) }
+        }
+        for (key, entry) in queue {
+            do {
+                try await send(key, entry, client)
+                finish(key, entry)
             } catch KomgaError.notFound {
-                finish(book, entry)        // the book is gone from the server
+                finish(key, entry)
             } catch KomgaError.server(400) {
-                finish(book, entry)        // the file changed and the page no longer exists
+                finish(key, entry)         // the file changed and the page no longer exists
             } catch {
                 return
             }
         }
     }
 
+    private func send(_ key: String, _ entry: Entry, _ client: KomgaClient) async throws {
+        if key.hasPrefix(Self.seriesPrefix) {
+            try await client.setSeriesRead(String(key.dropFirst(Self.seriesPrefix.count)), read: entry.unread != true)
+        } else if entry.unread == true {
+            try await client.clearProgress(book: key)
+        } else {
+            try await client.setProgress(book: key, page: entry.page, completed: entry.completed)
+        }
+    }
+
     /// Only clears the entry that was sent; a newer page turn stays queued.
-    private func finish(_ book: String, _ sent: Entry) {
-        if pending[book] == sent {
-            pending[book] = nil
+    private func finish(_ key: String, _ sent: Entry) {
+        if pending[key] == sent {
+            pending[key] = nil
             save()
         }
     }

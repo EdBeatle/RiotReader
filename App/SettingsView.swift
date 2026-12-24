@@ -20,6 +20,7 @@ struct SettingsView: View {
                 Picker("Fit", selection: $settings.fit) { ForEach(FitMode.allCases, id: \.self) { Text($0.label).tag($0) } }
                 Picker("Two pages", selection: $settings.spreads) { ForEach(SpreadMode.allCases, id: \.self) { Text($0.label).tag($0) } }
                 Toggle("Tap the edges to turn pages", isOn: $settings.tapZones)
+                Toggle("Taps show the rest of a tall or wide page first", isOn: $settings.scrollFirst)
                 Toggle("Slide between pages", isOn: $settings.animateTurns)
                 Toggle("Keep the screen on", isOn: $settings.keepAwake)
             }

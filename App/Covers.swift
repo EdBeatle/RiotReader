@@ -35,12 +35,12 @@ struct SeriesCard: View {
             CoverImage(item: .series(id: series.id, version: series.lastModified))
                 .overlay(alignment: .topTrailing) {
                     if series.remaining > 0 {
-                        Text("\(series.remaining)")
+                        Text("\(series.remaining) NEW")
                             .font(.caption.bold())
                             .foregroundStyle(theme.background)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(theme.accent, in: Capsule())
+                            .background(theme.badge ?? theme.accent, in: Capsule())
                             .padding(6)
                     }
                 }
@@ -52,6 +52,7 @@ struct SeriesCard: View {
         .foregroundStyle(theme.text)
         .contentShape(Rectangle())
         .contextMenu {
+            ShelfButtons(item: .series(series))
             Button { Task { await model.mark(series, read: true) } } label: { Label("Mark as read", systemImage: "checkmark.circle") }
             Button { Task { await model.mark(series, read: false) } } label: { Label("Mark as unread", systemImage: "circle") }
         }
@@ -62,6 +63,7 @@ struct BookCard: View {
     let book: Book
     var showsSeries = false
     @EnvironmentObject private var model: AppModel
+    @State private var dating = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -85,6 +87,8 @@ struct BookCard: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            ShelfButtons(item: .book(book))
+            Button { dating = true } label: { Label("Set date finished", systemImage: "calendar") }
             if model.isDownloaded(book.id) || model.downloading[book.id] != nil {
                 Button(role: .destructive) { model.deleteDownload(book.id) } label: { Label("Remove download", systemImage: "trash") }
             } else if book.isReadable {
@@ -93,12 +97,13 @@ struct BookCard: View {
             Button { Task { await model.mark(book, read: true) } } label: { Label("Mark as read", systemImage: "checkmark.circle") }
             Button { Task { await model.mark(book, read: false) } } label: { Label("Mark as unread", systemImage: "circle") }
         }
+        .sheet(isPresented: $dating) { FinishDateSheet(book: book) }
     }
 
     @ViewBuilder private var progressBar: some View {
         if book.fractionRead > 0 {
             GeometryReader { area in
-                Rectangle().fill(theme.accent).frame(width: area.size.width * book.fractionRead)
+                Rectangle().fill(theme.progress).frame(width: area.size.width * book.fractionRead)
             }
             .frame(height: 4)
             .background(Color.black.opacity(0.4))
