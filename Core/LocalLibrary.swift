@@ -45,7 +45,10 @@ actor LocalLibrary {
     /// Comics seen while browsing the cloud. Only opened ones are saved.
     private var offered: [String: CloudItem] = [:]
     private var cloud: WebDAVClient?
-    private var open: [(id: String, comic: ComicFile)] = []
+    /// What a file is opened for. Each use keeps its own place in the file, so
+    /// making previews doesn't slow down turning pages.
+    enum Use: Sendable { case reading, strip, filling }
+    private var open: [(id: String, use: Use, comic: ComicFile)] = []
 
     init(file: URL, importFolder: URL) {
         self.file = file
@@ -125,12 +128,37 @@ actor LocalLibrary {
         try FileManager.default.copyItem(at: url, to: target)
     }
 
-    /// Deletes an imported file. Files in linked folders are never touched.
-    func deleteImported(_ id: String) throws {
-        guard let comic = comic(id), comic.source == LocalSource.imported.id else { return }
-        try FileManager.default.removeItem(at: comic.url)
-        found.removeAll { $0.id == id }
+    /// Deletes a comic's file for good, in a linked folder too. Its progress is
+    /// kept, in case the same file comes back.
+    func delete(_ id: String) throws {
+        guard let comic = comic(id) else { return }
         open.removeAll { $0.id == id }
+        try Self.remove(comic.url)
+        found.removeAll { $0.id == id }
+        saved.pages[id] = nil
+        save()
+        guard comic.source == LocalSource.imported.id else { return }
+        // Tidy up the app's own folders; linked ones are left as they are.
+        var folder = comic.url.deletingLastPathComponent()
+        while folder.path.hasPrefix(importFolder.path + "/"),
+              (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
+            try? FileManager.default.removeItem(at: folder)
+            folder = folder.deletingLastPathComponent()
+        }
+    }
+
+    private static func remove(_ url: URL) throws {
+        #if os(Linux)
+        try FileManager.default.removeItem(at: url)
+        #else
+        var failure: NSError?
+        var result: Result<Void, Error> = .success(())
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &failure) { ready in
+            result = Result { try FileManager.default.removeItem(at: ready) }
+        }
+        if let failure { throw failure }
+        try result.get()
+        #endif
     }
 
     // MARK: Scanning
@@ -254,7 +282,7 @@ actor LocalLibrary {
         return pages
     }
 
-    func pageData(_ id: String, number: Int) async throws -> Data {
+    func pageData(_ id: String, number: Int, for use: Use = .reading, longest: Int = 2600) async throws -> Data {
         if isInCloud(id) {
             let pages = try await cloudPages(id)
             guard pages.indices.contains(number - 1) else { throw ComicFileError.missing }
@@ -262,15 +290,21 @@ actor LocalLibrary {
         }
         let pages = try await index(id)
         guard pages.indices.contains(number - 1) else { throw ComicFileError.missing }
-        return try await comicFile(id).data(for: pages[number - 1])
+        return try await comicFile(id, for: use).data(for: pages[number - 1], longest: longest)
     }
 
-    private func comicFile(_ id: String) throws -> ComicFile {
-        if let ready = open.first(where: { $0.id == id }) { return ready.comic }
+    /// False for files that have to be unpacked from the start, such as CBR.
+    func opensAnywhere(_ id: String) async -> Bool {
+        guard let file = try? comicFile(id, for: .filling) else { return false }
+        return await file.opensAnywhere()
+    }
+
+    private func comicFile(_ id: String, for use: Use = .reading) throws -> ComicFile {
+        if let ready = open.first(where: { $0.id == id && $0.use == use }) { return ready.comic }
         guard let comic = comic(id) else { throw ComicFileError.missing }
         let file = ComicFile(url: comic.url)
-        open.append((id, file))
-        if open.count > 4 { open.removeFirst() }
+        open.append((id, use, file))
+        if open.count > 6 { open.removeFirst() }
         return file
     }
 

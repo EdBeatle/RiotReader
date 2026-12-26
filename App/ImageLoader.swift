@@ -11,12 +11,15 @@ actor ImageLoader {
     private let store: PageStore
     private let local: LocalLibrary
     private let memory = NSCache<NSString, UIImage>()
+    /// Previews have their own space, so they never push out the pages.
+    private let small = NSCache<NSString, UIImage>()
     private var running: [String: Task<UIImage, Error>] = [:]
     init(client: KomgaClient?, store: PageStore, local: LocalLibrary) {
         self.client = client
         self.store = store
         self.local = local
         memory.totalCostLimit = 350_000_000
+        small.countLimit = 150
     }
 
     func cover(_ item: ThumbnailItem) async throws -> UIImage {
@@ -91,6 +94,77 @@ actor ImageLoader {
         }
     }
 
+    // MARK: Previews
+
+    private static let previewSize = 520
+
+    private static func previewKey(_ book: Book, _ number: Int) -> String { "t-\(book.id)-\(book.lastModified ?? "")-\(number)" }
+
+    /// A small picture of a page for the strip, or nil if it can't be had.
+    func preview(book: Book, number: Int) async -> UIImage? {
+        let key = Self.previewKey(book, number)
+        if let ready = small.object(forKey: key as NSString) { return ready }
+        var image: UIImage?
+        if let saved = await store.cached(key) {
+            image = try? await Self.shrink(saved)
+        } else {
+            // Pages that only rush past while dragging aren't worth making.
+            try? await Task.sleep(nanoseconds: 70_000_000)
+            if Task.isCancelled { return nil }
+            image = try? await makePreview(book, number, for: .strip)
+        }
+        if let image { small.setObject(image, forKey: key as NSString) }
+        return image
+    }
+
+    /// Fills the strip in the background, two pages at a time.
+    func preparePreviews(book: Book, around page: Int, count: Int, whole: Bool) async {
+        // Every page of a cloud comic would have to be downloaded in full.
+        if book.isLocal, await local.isInCloud(book.id) { return }
+        var numbers = Array(1...max(1, count)), width = 2
+        if book.isLocal, await !local.opensAnywhere(book.id) {
+            width = 1                       // unpacked front to back, in one go
+        } else {
+            numbers.sort { (abs($0 - page), $0) < (abs($1 - page), $1) }
+            if !whole, !book.isLocal, await store.download(book.id)?.completed != true { numbers = Array(numbers.prefix(50)) }
+        }
+        for start in stride(from: 0, to: numbers.count, by: width) {
+            if Task.isCancelled { return }
+            await withTaskGroup(of: Void.self) { group in
+                for number in numbers[start..<min(start + width, numbers.count)] {
+                    group.addTask {
+                        guard await !self.store.isCached(Self.previewKey(book, number)) else { return }
+                        _ = try? await self.makePreview(book, number, for: .filling)
+                    }
+                }
+            }
+        }
+    }
+
+    private func makePreview(_ book: Book, _ number: Int, for use: LocalLibrary.Use) async throws -> UIImage {
+        let key = Self.previewKey(book, number), data: Data
+        if book.isLocal {
+            data = await local.isInCloud(book.id)
+                ? try await original(book: book, number: number)
+                : try await local.pageData(book.id, number: number, for: use, longest: Self.previewSize)
+        } else if let saved = await store.downloadedPage(book: book.id, page: number) {
+            data = saved
+        } else if let saved = await store.cached(Self.key(book, number)) {
+            data = saved
+        } else {
+            guard let client else { throw KomgaError.unreachable }
+            data = try await client.thumbnail(.page(book: book.id, number: number))
+        }
+        let image = try await Self.shrink(data)
+        if let jpeg = image.jpegData(compressionQuality: 0.8) { await store.cache(jpeg, key: key) }
+        return image
+    }
+
+    /// Runs outside the actor, so several can be made at the same time.
+    private nonisolated static func shrink(_ data: Data) async throws -> UIImage {
+        try decode(data, longest: previewSize, keepsStrips: false)
+    }
+
     // MARK: Steps
 
     /// Shares one task between a prefetch and the page that then needs it.
@@ -113,12 +187,12 @@ actor ImageLoader {
         return data
     }
 
-    private static func decode(_ data: Data, longest: Int) throws -> UIImage {
+    private static func decode(_ data: Data, longest: Int, keepsStrips: Bool = true) throws -> UIImage {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options) else { throw UnreadableImage() }
         var limit = longest
         // Webtoon strips are very tall; a normal limit would make them blurry.
-        if let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        if keepsStrips, let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
            let width = info[kCGImagePropertyPixelWidth] as? Double,
            let height = info[kCGImagePropertyPixelHeight] as? Double, width > 0, height / width > 2.5 {
             limit = 12_000

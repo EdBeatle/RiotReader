@@ -154,6 +154,8 @@ struct PlaceBadge: View {
 struct BookActions: ViewModifier {
     let book: Book
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var shelves: Shelves
+    @EnvironmentObject private var tracked: TrackedModel
     @State private var dating = false
     @State private var deleting = false
 
@@ -162,7 +164,7 @@ struct BookActions: ViewModifier {
         .contextMenu {
             ShelfButtons(item: .book(book))
             Button { dating = true } label: { Label("Set date finished", systemImage: "calendar") }
-            if model.comics.contains(where: { $0.id == book.id && $0.source == LocalSource.imported.id }) {
+            if model.comics.contains(where: { $0.id == book.id }) {
                 Button(role: .destructive) { deleting = true } label: { Label("Delete from iPad", systemImage: "trash") }
             }
             if model.isDownloaded(book.id) || model.downloading[book.id] != nil {
@@ -175,9 +177,11 @@ struct BookActions: ViewModifier {
         }
         .sheet(isPresented: $dating) { FinishDateSheet(book: book) }
         .confirmationDialog("Delete “\(book.title)”?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete from iPad", role: .destructive) { Task { await model.deleteImported(book.id) } }
+            Button("Delete from iPad", role: .destructive) {
+                Task { model.localMessage = await Cleanup.delete([book], app: model, shelves: shelves, tracked: tracked) }
+            }
         } message: {
-            Text("This removes the copy Riot Reader imported. The file you imported it from isn't touched.")
+            Text(Cleanup.warning([book], app: model))
         }
     }
 }

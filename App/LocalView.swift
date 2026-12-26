@@ -266,6 +266,7 @@ struct LocalFilters: View {
 
 /// Adds comics and manages linked folders.
 struct AddMenu: View {
+    let openStorage: () -> Void
     @EnvironmentObject private var model: AppModel
     @State private var picking = false
     @State private var unlinking: LocalSource?
@@ -274,6 +275,7 @@ struct AddMenu: View {
         Menu {
             Button { picking = true } label: { Label("Add folder or files", systemImage: "folder.badge.plus") }
             Button { Task { await model.scanLocal() } } label: { Label("Look for new comics", systemImage: "arrow.clockwise") }
+            Button(action: openStorage) { Label("Manage storage", systemImage: "internaldrive") }
             if !model.folders.isEmpty {
                 Section("Linked folders") {
                     ForEach(model.folders) { folder in

@@ -27,9 +27,9 @@ The Folders tab needs a key from an admin account, because Komga hides folder pa
 | Do this | To |
 |---|---|
 | Tap the left or right edge, or swipe | Turn the page |
-| Tap the middle | Show the controls |
+| Tap the middle | Show the controls and page previews; tap a preview or drag the bar to jump |
 | Double-tap the middle, or pinch | Zoom |
-| Drag two fingers up or down | Change the brightness |
+| Drag two fingers up or down | Darken or brighten the pages, up to your iPad's own brightness |
 | The crop button, next to reading options | Save the page, or a panel you drag around, to Photos |
 | Arrow keys or space | Turn the page |
 | Touch and hold a cover | Download, or mark as read |
@@ -51,6 +51,10 @@ Local comics are grouped into series from their file names: `Bleach 3-in-1 Editi
 Works with CBZ, CBR, CB7, CBT, ZIP, RAR and PDF. Password-protected files and old "solid" RAR4 files can't be opened.
 
 In LiveContainer, if the file picker does nothing after you choose something, turn on **Fix File Picker** in the app's settings there. Avoid the one marked "Legacy": it copies whole folders.
+
+### Storage
+
+**Manage storage**, in the + menu and in Settings, lists every local comic and Komga download with its size. Tick what you're done with and delete it. Deleting a comic from a linked folder deletes the real file, so other apps that use the folder lose it too. What you've read still counts in Stats and TBR.
 
 ### Cloud
 

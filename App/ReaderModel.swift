@@ -18,6 +18,9 @@ final class ReaderModel: ObservableObject {
     private let app: AppModel
     private var saveTask: Task<Void, Never>?
     private var lastSaved: Int?
+    private var previews: Task<Void, Never>?
+    /// The page the previews were last made around.
+    private var previewed = 0
 
     init(book: Book, app: AppModel) {
         self.book = book
@@ -28,6 +31,8 @@ final class ReaderModel: ObservableObject {
 
     var images: ImageLoader { app.images }
     var currentPage: Int { spreads.indices.contains(index) ? spreads[index].first : 1 }
+    /// Whether a page is on screen, alone or as half of a pair.
+    func isOpen(_ page: Int) -> Bool { spreads.indices.contains(index) && spreads[index].pages.contains(page) }
 
     func load() async {
         error = nil
@@ -117,6 +122,19 @@ final class ReaderModel: ObservableObject {
         lastSaved = nil
         spreads = build()
         index = SpreadBuilder.index(of: page, in: spreads)
+        preparePreviews()
+    }
+
+    /// Makes small previews ahead of time, nearest pages first. For books that
+    /// are only on the server, all of them only once the strip is open.
+    func preparePreviews(whole: Bool = false) {
+        guard !pages.isEmpty else { return }
+        previews?.cancel()
+        previewed = currentPage
+        let images = self.images, book = self.book, page = currentPage, count = pages.count
+        previews = Task.detached(priority: .utility) {
+            await images.preparePreviews(book: book, around: page, count: count, whole: whole)
+        }
     }
 
     private func refreshDetails(_ id: String) async {
@@ -164,6 +182,7 @@ final class ReaderModel: ObservableObject {
         index = newIndex
         atEnd = false
         scheduleSave()
+        if !book.isLocal, abs(currentPage - previewed) > 15 { preparePreviews() }
     }
 
     /// Turning past the last page counts it as read, even in a one-page book.
@@ -177,6 +196,7 @@ final class ReaderModel: ObservableObject {
     func openNext() async {
         guard let next = nextBook else { return }
         await saveNow()
+        previews?.cancel()
         pages = []
         spreads = []
         index = 0
@@ -214,6 +234,7 @@ final class ReaderModel: ObservableObject {
     }
 
     func close() async {
+        previews?.cancel()
         await saveNow()
         app.progressChanged()
     }

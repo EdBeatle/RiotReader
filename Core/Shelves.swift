@@ -50,6 +50,16 @@ struct ShelfData: Codable, Equatable, Sendable {
     var favorites: [SavedItem] = []
     var readingList: [SavedItem] = []
     var finished: [String: FinishedComic] = [:]
+    /// Finished comics whose files were deleted, so Stats still counts them.
+    /// Optional so that files saved by older versions still load.
+    var past: [String: Book]?
+
+    /// Updates the shelves after files were deleted from the iPad.
+    mutating func deleted(_ books: [Book]) {
+        let ids = Set(books.map { "book-\($0.id)" })
+        readingList.removeAll { ids.contains($0.id) }
+        for book in books where book.readProgress?.completed == true { past = (past ?? [:]).merging([book.id: book]) { _, new in new } }
+    }
 
     static func toggle(_ item: SavedItem, in list: inout [SavedItem]) {
         if let index = list.firstIndex(where: { $0.id == item.id }) {

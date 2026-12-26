@@ -4,6 +4,7 @@ enum Place: Hashable {
     case home, search, readingList, favorites, stats, settings
     /// The folders in the reading list, and one tracked series.
     case myComics, toBeRead, tracked(String)
+    case storage
     case library(Library)
 }
 
@@ -92,7 +93,7 @@ struct MainView: View {
 
     private var localButtons: some View {
         HStack(spacing: 0) {
-            AddMenu()
+            AddMenu { localPath.append(Place.storage) }
             shortcut("Select", "checkmark.circle") { if selection.isOn { selection.stop() } else { selection.start() } }
             shortcut("Reading List", "bookmark") { localPath.append(Place.readingList) }
             shortcut("Favorites", "heart") { localPath.append(Place.favorites) }
@@ -166,6 +167,7 @@ struct PlaceView: View {
             case .favorites: FavoritesView()
             case .stats: StatsView()
             case .settings: SettingsView()
+            case .storage: StorageView()
             case .library(let library): LibraryView(library: library).id(library.id)
             }
         }

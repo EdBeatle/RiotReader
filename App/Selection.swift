@@ -84,10 +84,19 @@ struct SelectionBar: View {
     @EnvironmentObject private var selection: Selection
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var tracked: TrackedModel
+    @EnvironmentObject private var shelves: Shelves
     @Environment(\.theme) private var theme
+    @State private var confirming = false
+
+    /// The ticked comics that take up space on the iPad.
+    private var stored: [Book] {
+        let ids = Set(model.comics.map(\.id) + model.downloads.map(\.id))
+        return selection.picks.values.compactMap { if case .book(let book) = $0, ids.contains(book.id) { return book } else { return nil } }
+    }
 
     var body: some View {
-        HStack(spacing: 14) {
+        let stored = self.stored
+        return HStack(spacing: 14) {
             Text(selection.picks.isEmpty ? "Tap comics to select them" : "\(selection.picks.count) selected")
                 .foregroundStyle(theme.text)
                 .lineLimit(1)
@@ -95,6 +104,9 @@ struct SelectionBar: View {
             if selection.isMarking {
                 ProgressView()
             } else {
+                if !stored.isEmpty {
+                    Button("Delete from iPad", role: .destructive) { confirming = true }.buttonStyle(.bordered).tint(.red)
+                }
                 Button("Mark as read") { mark(true) }.buttonStyle(.borderedProminent).disabled(selection.picks.isEmpty)
                 Button("Mark as unread") { mark(false) }.buttonStyle(.bordered).disabled(selection.picks.isEmpty)
             }
@@ -103,6 +115,15 @@ struct SelectionBar: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(theme.surface)
+        .confirmationDialog(stored.count == 1 ? "Delete “\(stored[0].title)”?" : "Delete \(stored.count) comics?",
+                            isPresented: $confirming, titleVisibility: .visible) {
+            Button("Delete from iPad", role: .destructive) {
+                Task { model.localMessage = await Cleanup.delete(stored, app: model, shelves: shelves, tracked: tracked) }
+                selection.stop()
+            }
+        } message: {
+            Text(Cleanup.warning(stored, app: model))
+        }
     }
 
     private func mark(_ read: Bool) { Task { await selection.mark(read: read, app: model, tracked: tracked) } }

@@ -117,6 +117,24 @@ final class TrackedModel: ObservableObject {
         await count()
     }
 
+    /// The entries that count as read because of these comics.
+    func readEntries(of books: Set<String>) async -> [String: [String]] {
+        await count()
+        var found: [String: [String]] = [:]
+        for entry in progress.values.flatMap(\.entries) {
+            for copy in entry.copies where books.contains(copy.id) && copy.readProgress?.completed == true {
+                found[copy.id, default: []].append(entry.id)
+            }
+        }
+        return found
+    }
+
+    /// Keeps entries read after the files behind them are deleted.
+    func keepRead(_ entries: [String]) {
+        change { $0.marked.formUnion(entries) }
+        recount()
+    }
+
     // MARK: Choosing comics
 
     func link(_ series: String, to sources: Set<String>?) {

@@ -27,6 +27,8 @@ final class Shelves: ObservableObject {
     func moveListed(_ from: IndexSet, _ to: Int) { change { $0.readingList.move(fromOffsets: from, toOffset: to) } }
     func removeListed(_ at: IndexSet) { change { $0.readingList.remove(atOffsets: at) } }
 
+    func deleted(_ books: [Book]) { change { $0.deleted(books) } }
+
     func finishDay(_ book: String) -> Day? { data.finished[book]?.day }
     func setFinished(_ book: Book, on day: Day?) {
         change { $0.finished[book.id] = day.map { FinishedComic(book: book, day: $0) } }

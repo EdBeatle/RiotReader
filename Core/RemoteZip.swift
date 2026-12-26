@@ -20,7 +20,13 @@ struct RemoteZip: Sendable {
 
     private static let broken = ComicFileError.unreadable("unexpected ZIP layout")
 
+    /// The pages in reading order.
     func pages() async throws -> [RemotePage] {
+        try await list().sorted { ComicFile.comesFirst($0.name, $1.name) }.map(\.page)
+    }
+
+    /// Every page with its name.
+    func list() async throws -> [(name: String, page: RemotePage)] {
         guard size > 22 else { throw Self.broken }
         let tailStart = max(0, size - 131_072)
         let tail = [UInt8](try await read(tailStart..<size))
@@ -47,7 +53,7 @@ struct RemoteZip: Sendable {
         return try Self.pages(in: list, count: count)
     }
 
-    private static func pages(in list: [UInt8], count: Int64) throws -> [RemotePage] {
+    private static func pages(in list: [UInt8], count: Int64) throws -> [(name: String, page: RemotePage)] {
         var found: [(name: String, page: RemotePage)] = []
         var i = 0
         var seen: Int64 = 0
@@ -87,7 +93,7 @@ struct RemoteZip: Sendable {
             found.append((name, RemotePage(offset: offset, packed: packed, size: size, method: method, headerExtra: nameLength + extraLength)))
         }
         guard !found.isEmpty else { throw ComicFileError.empty }
-        return found.sorted { ComicFile.comesFirst($0.name, $1.name) }.map(\.page)
+        return found
     }
 
     private struct Fields { var size, packed, offset: Int64 }

@@ -41,6 +41,8 @@ actor ComicFile {
 
     private let url: URL
     private var archive: Archive?
+    /// For ZIP files, where each page is, so any of them can be read directly.
+    private var places: [Int: RemotePage]?
     private var isPDF: Bool { url.pathExtension.lowercased() == "pdf" }
 
     init(url: URL) { self.url = url }
@@ -60,8 +62,48 @@ actor ComicFile {
         return found.sorted { Self.comesFirst($0.name, $1.name) }.map(\.page)
     }
 
-    func data(for page: IndexedPage) throws -> Data {
-        if isPDF { return try pdfPage(page.entry) }
+    /// - Parameter longest: how large to draw PDF pages, in pixels.
+    func data(for page: IndexedPage, longest: Int = 2600) async throws -> Data {
+        if isPDF { return try pdfPage(page.entry, longest: CGFloat(longest)) }
+        if let place = await zipPlaces()[page.entry], let data = try? await directZip.data(for: place) { return data }
+        return try unpack(page)
+    }
+
+    /// Whether any page can be read without going through the ones before it.
+    func opensAnywhere() async -> Bool {
+        if isPDF { return true }
+        return await !zipPlaces().isEmpty
+    }
+
+    private var directZip: RemoteZip {
+        let url = self.url
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        return RemoteZip(size: size) { range in
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            try file.seek(toOffset: UInt64(range.lowerBound))
+            return try file.read(upToCount: Int(range.upperBound - range.lowerBound)) ?? Data()
+        }
+    }
+
+    /// Matches the archive's own numbering to places in the file, by name.
+    /// Empty for anything that isn't a plain ZIP.
+    private func zipPlaces() async -> [Int: RemotePage] {
+        if let places { return places }
+        var found: [Int: RemotePage] = [:]
+        if let list = try? await directZip.list(), let names = try? Archive(path: url.path) {
+            let byName = Dictionary(list.map { ($0.name, $0.page) }, uniquingKeysWith: { a, _ in a })
+            // Two entries with one name can't be told apart; leave those alone.
+            let repeated = Set(Dictionary(grouping: list, by: \.name).filter { $0.value.count > 1 }.keys)
+            while let name = try? names.next() {
+                if !repeated.contains(name), let page = byName[name] { found[names.position] = page }
+            }
+        }
+        places = found
+        return found
+    }
+
+    private func unpack(_ page: IndexedPage) throws -> Data {
         var archive = try self.archive ?? reopen()
         if archive.position >= page.entry { archive = try reopen() }
         do {
@@ -142,11 +184,11 @@ actor ComicFile {
         }
     }
 
-    private func pdfPage(_ number: Int) throws -> Data {
+    private func pdfPage(_ number: Int, longest: CGFloat) throws -> Data {
         guard let page = try pdf().page(at: number) else { throw ComicFileError.missing }
         let size = Self.size(of: page)
         guard size.width > 0, size.height > 0 else { throw ComicFileError.unreadable(nil) }
-        let scale = 2600 / max(size.width, size.height)
+        let scale = longest / max(size.width, size.height)
         let target = CGSize(width: size.width * scale, height: size.height * scale)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -163,7 +205,7 @@ actor ComicFile {
     }
     #else
     private func pdfIndex() throws -> [IndexedPage] { throw ComicFileError.unreadable(nil) }
-    private func pdfPage(_ number: Int) throws -> Data { throw ComicFileError.unreadable(nil) }
+    private func pdfPage(_ number: Int, longest: CGFloat) throws -> Data { throw ComicFileError.unreadable(nil) }
     #endif
 }
 
@@ -173,7 +215,15 @@ private final class Archive {
     /// Number of the current entry, starting at 0.
     private(set) var position = -1
 
+    /// Without this, libarchive can't return names with accents or in Japanese,
+    /// and their pages end up in the wrong order.
+    private static let usesUTF8: Bool = {
+        let names: [String] = ["UTF-8", "en_US.UTF-8", "C.UTF-8"]
+        return names.contains { setlocale(LC_CTYPE, $0) != nil }
+    }()
+
     init(path: String) throws {
+        _ = Self.usesUTF8
         guard let handle = archive_read_new() else { throw ComicFileError.unreadable(nil) }
         self.handle = handle
         archive_read_support_filter_all(handle)

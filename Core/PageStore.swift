@@ -34,6 +34,10 @@ actor PageStore {
         return data
     }
 
+    func isCached(_ key: String) -> Bool {
+        FileManager.default.fileExists(atPath: cache.appendingPathComponent(Self.safe(key)).path)
+    }
+
     func cache(_ data: Data, key: String) {
         try? data.write(to: cache.appendingPathComponent(Self.safe(key)), options: .atomic)
         writtenSinceTrim += Int64(data.count)
@@ -75,6 +79,16 @@ actor PageStore {
     }
 
     func download(_ book: String) -> Download? { read(folder(book)) }
+
+    /// Bytes on disk for each download.
+    func downloadSizes() -> [String: Int64] {
+        var sizes: [String: Int64] = [:]
+        for item in allDownloads() {
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder(item.id), includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            sizes[item.id] = files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+        }
+        return sizes
+    }
 
     func save(_ download: Download) throws {
         try FileManager.default.createDirectory(at: folder(download.id), withIntermediateDirectories: true)

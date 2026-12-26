@@ -209,15 +209,6 @@ final class AppModel: ObservableObject {
         await scanLocal()
     }
 
-    func deleteImported(_ id: String) async {
-        do {
-            try await local.deleteImported(id)
-        } catch {
-            localMessage = error.localizedDescription
-        }
-        await scanLocal()
-    }
-
     // MARK: Downloads
 
     func isDownloaded(_ id: String) -> Bool { downloads.contains { $0.id == id && $0.completed } }

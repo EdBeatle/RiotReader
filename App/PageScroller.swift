@@ -57,7 +57,7 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
     private let flow = UICollectionViewFlowLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: flow)
     private let doubleTap = UITapGestureRecognizer()
-    private let twoFingers = UIPanGestureRecognizer()
+    private let twoFingers = TwoFingerDrag()
     private var laidOutSize = CGSize.zero
     private var prefetch: Task<Void, Never>?
 
@@ -94,11 +94,9 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
 
         // Pages follow one finger, so two are free for brightness.
         collection.panGestureRecognizer.maximumNumberOfTouches = 1
-        twoFingers.minimumNumberOfTouches = 2
-        twoFingers.maximumNumberOfTouches = 2
         twoFingers.addTarget(self, action: #selector(twoFingersMoved(_:)))
         twoFingers.delegate = self
-        collection.addGestureRecognizer(twoFingers)
+        view.addGestureRecognizer(twoFingers)
         applyStyle()
     }
 
@@ -271,18 +269,32 @@ final class PageScrollerController: UIViewController, UICollectionViewDataSource
         gestureRecognizer !== doubleTap || !isEdge(touch.location(in: view))
     }
 
-    /// Only clearly vertical drags; anything else is left to pinching.
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === twoFingers else { return true }
-        let speed = twoFingers.velocity(in: view)
-        return abs(speed.y) > abs(speed.x) * 1.5
+    /// The first finger may already be dragging the page when the second lands.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === twoFingers || other === twoFingers
     }
 
-    @objc private func twoFingersMoved(_ recognizer: UIPanGestureRecognizer) {
+    /// Zooming waits until it's clear that the fingers aren't moving together.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === twoFingers && other is UIPinchGestureRecognizer
+    }
+
+    /// Lets go of the page if the first finger had started to drag it.
+    private func releasePage() {
+        for cell in collection.visibleCells { (cell as? SpreadCell)?.stopDragging() }
+        collection.panGestureRecognizer.isEnabled = false
+        collection.panGestureRecognizer.isEnabled = true
+        if !isVertical { scroll(to: index, animated: true) }
+    }
+
+    @objc private func twoFingersMoved(_ recognizer: TwoFingerDrag) {
         switch recognizer.state {
-        case .began, .changed:
-            onBrightness(-Double(recognizer.translation(in: view).y / max(1, view.bounds.height)))
-            recognizer.setTranslation(.zero, in: view)
+        case .began:
+            releasePage()
+            onBrightness(0)
+        case .changed:
+            onBrightness(-Double(recognizer.step / max(1, view.bounds.height)))
         case .ended, .cancelled, .failed:
             onBrightness(nil)
         default: break
@@ -449,6 +461,12 @@ final class SpreadCell: UICollectionViewCell, UIScrollViewDelegate {
         // Start at the top, on the side where reading starts.
         let startX = isReversed ? max(-scroll.contentInset.left, x - bounds.width) : -scroll.contentInset.left
         scroll.contentOffset = CGPoint(x: startX, y: -scroll.contentInset.top)
+    }
+
+    /// Cancels a drag that is under way.
+    func stopDragging() {
+        scroll.panGestureRecognizer.isEnabled = false
+        scroll.panGestureRecognizer.isEnabled = true
     }
 
     func resetPosition() {

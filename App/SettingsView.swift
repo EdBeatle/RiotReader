@@ -3,7 +3,6 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: ReaderSettings
-    @State private var cacheSize: Int64 = 0
     @State private var address: String?
     @State private var confirming = false
     @AppStorage("libraryMode") private var mode = LibraryMode.komga
@@ -35,13 +34,7 @@ struct SettingsView: View {
             }
             .disabled(settings.fit != .automatic)
             Section("Storage") {
-                LabeledContent("Page cache", value: ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file))
-                Button("Clear page cache") {
-                    Task {
-                        await model.store.clearCache()
-                        cacheSize = await model.store.cacheSize()
-                    }
-                }
+                NavigationLink(value: Place.storage) { Label("Manage storage", systemImage: "internaldrive") }
             }
             Section("Komga") {
                 if model.config == nil {
@@ -60,7 +53,6 @@ struct SettingsView: View {
             Text("Downloads and local comics stay on this iPad.")
         }
         .task(id: model.refresh) {
-            cacheSize = await model.store.cacheSize()
             address = await model.client?.activeAddress?.absoluteString
         }
     }
