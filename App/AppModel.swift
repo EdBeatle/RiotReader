@@ -15,6 +15,10 @@ final class AppModel: ObservableObject {
     /// Goes up when read progress changes, so visible lists reload.
     @Published private(set) var refresh = 0
     @Published var openBook: Book?
+    /// Called when books are finished or marked as read, for AniList.
+    var onFinished: ([Book]) -> Void = { _ in }
+    /// The same for a volume you don't have here: its series and number.
+    var onVolumeRead: (String, Int) -> Void = { _, _ in }
 
     let store: PageStore
     let progress: ProgressSync
@@ -114,6 +118,7 @@ final class AppModel: ObservableObject {
 
     /// Marks are queued like page turns, so they also work without a connection.
     func mark(_ book: Book, read: Bool) async {
+        if read { onFinished([book]) }
         if book.isLocal {
             if read {
                 await local.setProgress(book.id, page: max(1, book.media.pagesCount), completed: true)
@@ -134,6 +139,7 @@ final class AppModel: ObservableObject {
     }
 
     func mark(_ series: Series, read: Bool) async {
+        if read { finished([series]) }
         await progress.mark(series: series.id, read: read)
         for item in downloads where item.book.seriesId == series.id {
             await store.setRead(book: item.id, read: read)
@@ -144,6 +150,10 @@ final class AppModel: ObservableObject {
     /// Marks several at once and sends them to Komga together.
     func mark(_ books: [Book], series: [Series] = [], read: Bool) async {
         guard !books.isEmpty || !series.isEmpty else { return }
+        if read {
+            if !books.isEmpty { onFinished(books) }
+            finished(series)
+        }
         // Whole series first, so that single books inside them keep the last word.
         for item in series {
             await progress.mark(series: item.id, read: read)
@@ -162,6 +172,20 @@ final class AppModel: ObservableObject {
         }
         await syncLocal()
         await sendMarks()
+    }
+
+    private func finished(_ series: [Series]) {
+        guard let client, !series.isEmpty else { return }
+        Task {
+            for item in series { if let books = try? await client.allBooks(series: item.id) { onFinished(books) } }
+        }
+    }
+
+    /// The names of a book's pages inside its file, or none if they can't be had.
+    func pageNames(_ book: Book) async -> [String] {
+        if book.isLocal { return await local.pageNames(book.id) }
+        if let client, let pages = try? await client.pages(book: book.id) { return pages.compactMap(\.fileName) }
+        return await store.download(book.id)?.pages.compactMap(\.fileName) ?? []
     }
 
     private func sendMarks() async {

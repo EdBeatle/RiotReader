@@ -293,6 +293,12 @@ actor LocalLibrary {
         return try await comicFile(id, for: use).data(for: pages[number - 1], longest: longest)
     }
 
+    func pageNames(_ id: String) async -> [String] {
+        if isInCloud(id) { return (try? await remote(id).list().map(\.name)) ?? [] }
+        guard let file = try? comicFile(id, for: .filling) else { return [] }
+        return await file.names()
+    }
+
     /// False for files that have to be unpacked from the start, such as CBR.
     func opensAnywhere(_ id: String) async -> Bool {
         guard let file = try? comicFile(id, for: .filling) else { return false }

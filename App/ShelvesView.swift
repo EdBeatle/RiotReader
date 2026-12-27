@@ -65,6 +65,7 @@ struct ShelfButtons: View {
     let item: SavedItem
     @EnvironmentObject private var shelves: Shelves
     @EnvironmentObject private var releases: ReleaseModel
+    @EnvironmentObject private var anilist: AniListModel
 
     private var seriesName: String {
         switch item {
@@ -75,6 +76,11 @@ struct ShelfButtons: View {
 
     var body: some View {
         Button { releases.find(seriesName) } label: { Label("Track releases", systemImage: "bell") }
+        if anilist.isSignedIn {
+            Button { anilist.linking = .init(name: seriesName) } label: {
+                Label(anilist.match(seriesName).map { "AniList: \($0.name)" } ?? "Link to AniList", systemImage: "link")
+            }
+        }
         Button { shelves.toggleFavorite(item) } label: {
             Label(shelves.isFavorite(item) ? "Remove from Favorites" : "Add to Favorites",
                   systemImage: shelves.isFavorite(item) ? "heart.slash" : "heart")

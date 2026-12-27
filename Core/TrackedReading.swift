@@ -79,6 +79,9 @@ enum TrackedMatch {
     /// Words that make "Name (Such Edition)" a different book from "Name".
     private static let editions = ["edition", "omnibus", "deluxe", "collector", "box", "3-in-1", "2-in-1"]
 
+    /// Deluxe editions and the like, which number their volumes differently.
+    static func isEdition(_ name: String) -> Bool { editions.contains(where: name.lowercased().contains) }
+
     /// "Blue Lock (2022-) (Digital)" and "Blue Lock" are the same series;
     /// "One Piece (Omnibus Edition)" and "One Piece" are not.
     static func key(_ name: String) -> String {
@@ -125,7 +128,7 @@ enum TrackedMatch {
     }
 
     /// The number of a book and whether its name says it is a volume or an issue.
-    private static func number(of book: Book) -> (text: String, isVolume: Bool, isIssue: Bool)? {
+    static func numbering(of book: Book) -> (text: String, isVolume: Bool, isIssue: Bool)? {
         let name = ComicName(file: book.name, folder: book.seriesTitle ?? book.name)
         if let found = name.number {
             let isChapter = book.name.contains(#/(?:^|[\s_\-])(?:c|ch\.?|chapter)[\s_]*\d/#.ignoresCase())
@@ -162,7 +165,7 @@ enum TrackedMatch {
         let start = years(series.name).first
 
         for book in books {
-            guard let own = number(of: book) else {
+            guard let own = numbering(of: book) else {
                 if found.count == 1, let only = found[""] { found[""] = with(only, book) }
                 continue
             }

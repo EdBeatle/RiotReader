@@ -135,6 +135,7 @@ struct ReaderView: View {
                 } else {
                     Text("You've reached the end").font(.headline)
                 }
+                AniListEnd(book: reader.book, isManga: reader.direction == .rightToLeft)
                 Button { dating = true } label: {
                     Label(shelves.finishDay(reader.book.id).map { "Finished " + $0.date.formatted(date: .abbreviated, time: .omitted) }
                           ?? "Set date finished", systemImage: "calendar")

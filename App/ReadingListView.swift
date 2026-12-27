@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Two folders: comics you added yourself, and the series you track.
+/// Comics you added yourself, the series you track, and your AniList.
 struct ReadingListView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var shelves: Shelves
     @EnvironmentObject private var releases: ReleaseModel
     @EnvironmentObject private var tracked: TrackedModel
+    @EnvironmentObject private var anilist: AniListModel
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -18,10 +19,15 @@ struct ReadingListView: View {
                 folder("TBR", "bell.fill", series)
             }
             .listRowBackground(theme.surface)
+            NavigationLink(value: Place.aniList) {
+                folder("AniList", "character.book.closed.fill", manga)
+            }
+            .listRowBackground(theme.surface)
         }
         .scrollContentBackground(.hidden)
         .navigationTitle("Reading List")
         .task { releases.update() }
+        .task { await anilist.refresh() }
         .task(id: model.refresh) { await shelves.refresh(using: model) }
         .modifier(CountsTracked())
     }
@@ -29,6 +35,11 @@ struct ReadingListView: View {
     private var mine: String {
         let count = shelves.data.readingList.count
         return count == 0 ? "Comics you add from Komga and Local" : count == 1 ? "1 item from Komga or Local" : "\(count) items from Komga and Local"
+    }
+
+    private var manga: String {
+        guard anilist.isSignedIn else { return "Your Plan to Read, and progress for manga" }
+        return "\(anilist.media(.planning).count) planned · \(anilist.media(.current).count) reading"
     }
 
     private var series: String {

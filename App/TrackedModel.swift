@@ -113,6 +113,10 @@ final class TrackedModel: ObservableObject {
             }
         }
         await count()
+        if read, let last = entries.filter({ $0.copies.isEmpty }).compactMap({ Int($0.number) }).max(),
+           let series = releases.tracked.first(where: { $0.id == entries.first?.seriesID }), series.kind == .manga {
+            app.onVolumeRead(series.name, last)
+        }
         await app.mark(entries.flatMap(\.copies), read: read)
         await count()
     }

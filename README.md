@@ -52,6 +52,17 @@ Works with CBZ, CBR, CB7, CBT, ZIP, RAR and PDF. Password-protected files and ol
 
 In LiveContainer, if the file picker does nothing after you choose something, turn on **Fix File Picker** in the app's settings there. Avoid the one marked "Legacy": it copies whole folders.
 
+### AniList
+
+The **AniList** folder in the reading list shows your manga list, starting with **Plan to Read**. When you finish a volume or chapter, the app updates your entry there: it moves planned manga to Reading, and finished ones to Completed. It only moves progress forward, and sends it later if you're offline.
+
+- Series are matched to your list by title. For the rest, touch and hold a series and choose **Link to AniList**.
+- For a volume, the chapter is sent too if the page names inside the file say it, such as `c021`.
+- Deluxe and omnibus editions number their volumes differently, so only their chapters are sent.
+- Signing in needs a client ID, which is free: the app explains how to make one.
+
+This app isn't affiliated with AniList.
+
 ### Storage
 
 **Manage storage**, in the + menu and in Settings, lists every local comic and Komga download with its size. Tick what you're done with and delete it. Deleting a comic from a linked folder deletes the real file, so other apps that use the folder lose it too. What you've read still counts in Stats and TBR.
@@ -75,10 +86,11 @@ Shows when comics and manga volumes come out, by day. **Everything** lists a who
 
 ### Reading list
 
-Has two folders:
+Has three folders:
 
 - **My Comics**: anything you add from Komga or Local by touching and holding it.
 - **TBR**: a folder for every series tracked in Releases, with each issue or volume, what you've read, what's next and what's coming. Comics you own are recognised by name; if that goes wrong, use **Choose comics** in the series' menu. Anything you read elsewhere can be ticked by hand, and touching and holding an entry marks everything up to it.
+- **AniList**: your manga list there; see below.
 
 ## What syncs
 

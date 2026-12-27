@@ -98,6 +98,8 @@ struct BookPage: Codable, Hashable, Sendable {
     let mediaType: String?
     let width: Int?
     let height: Int?
+    /// The name inside the comic file; known for Komga books.
+    var fileName: String?
 
     var isLandscape: Bool {
         guard let width, let height else { return false }

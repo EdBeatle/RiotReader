@@ -213,6 +213,7 @@ final class ReaderModel: ObservableObject {
         guard page != lastSaved else { return }
         lastSaved = page
         let id = book.id, finished = page >= pages.count
+        if finished { app.onFinished([book]) }
         saveTask?.cancel()
         saveTask = Task { [app] in
             if id.hasPrefix(LocalLibrary.localPrefix) {

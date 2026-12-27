@@ -5,6 +5,7 @@ enum Place: Hashable {
     /// The folders in the reading list, and one tracked series.
     case myComics, toBeRead, tracked(String)
     case storage
+    case aniList, aniListTitle(Int)
     case library(Library)
 }
 
@@ -14,6 +15,7 @@ struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cloud: CloudModel
     @EnvironmentObject private var releases: ReleaseModel
+    @EnvironmentObject private var anilist: AniListModel
     @EnvironmentObject private var selection: Selection
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
@@ -43,6 +45,7 @@ struct MainView: View {
         .onChange(of: mode) { selection.stop() }
         .onChange(of: place) { selection.stop() }
         .sheet(isPresented: $releases.isSearching) { ReleaseSearch() }
+        .sheet(item: $anilist.linking) { AniSearch(linking: $0.name) }
     }
 
     private var hasCloud: Bool { cloud.config != nil }
@@ -168,6 +171,8 @@ struct PlaceView: View {
             case .stats: StatsView()
             case .settings: SettingsView()
             case .storage: StorageView()
+            case .aniList: AniListView()
+            case .aniListTitle(let id): AniTitleView(id: id)
             case .library(let library): LibraryView(library: library).id(library.id)
             }
         }

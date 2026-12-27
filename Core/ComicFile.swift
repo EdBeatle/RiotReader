@@ -62,6 +62,14 @@ actor ComicFile {
         return found.sorted { Self.comesFirst($0.name, $1.name) }.map(\.page)
     }
 
+    /// The names of the pages, in no particular order.
+    func names() -> [String] {
+        guard !isPDF, let archive = try? Archive(path: url.path) else { return [] }
+        var found: [String] = []
+        while let name = try? archive.next() { if Self.isPage(name) { found.append(name) } }
+        return found
+    }
+
     /// - Parameter longest: how large to draw PDF pages, in pixels.
     func data(for page: IndexedPage, longest: Int = 2600) async throws -> Data {
         if isPDF { return try pdfPage(page.entry, longest: CGFloat(longest)) }

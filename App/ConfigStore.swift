@@ -50,4 +50,5 @@ enum Logins {
     static let cloud = ConfigStore<CloudConfig>(account: "cloud")
     /// An API token.
     static let metron = ConfigStore<String>(account: "metron")
+    static let anilist = ConfigStore<AniListLogin>(account: "anilistLogin")
 }
