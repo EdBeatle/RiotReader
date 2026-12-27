@@ -42,11 +42,12 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/RiotReader.app Payload/
           codesign --force --sign - Payload/RiotReader.app
           zip -qry RiotReader.ipa Payload
+          python3 Support/source.py Payload/RiotReader.app RiotReader.ipa source.json
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest RiotReader.ipa --target "$GITHUB_SHA" \
+          gh release create latest RiotReader.ipa source.json --target "$GITHUB_SHA" \
             --title "Riot Reader" --notes "Open RiotReader.ipa below on the iPad to download it."

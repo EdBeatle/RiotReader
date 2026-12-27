@@ -10,6 +10,14 @@ Every change to `main` builds a new IPA on GitHub.
 1. On the iPad, open this repository in Safari, go to **Releases**, and download `RiotReader.ipa`.
 2. In LiveContainer, tap **+** and pick the file.
 
+Or add this repo as a source, to install and update from inside LiveContainer: open its **Sources** tab, add this address and tap **Install**.
+
+```
+https://github.com/EdBeatle/RiotReader/releases/download/latest/source.json
+```
+
+It works only while this repo is public.
+
 If a build turns red in the **Actions** tab, its summary page lists the errors.
 
 Your server address and login are typed into the app and stay on the iPad. Nothing private is stored here.
