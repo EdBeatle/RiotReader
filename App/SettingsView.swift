@@ -36,6 +36,7 @@ struct SettingsView: View {
             Section("Storage") {
                 NavigationLink(value: Place.storage) { Label("Manage storage", systemImage: "internaldrive") }
             }
+            TorBoxKeySection()
             Section("Komga") {
                 if model.config == nil {
                     Button("Connect to Komga") { mode = .komga }

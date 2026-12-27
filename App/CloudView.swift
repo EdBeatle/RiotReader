@@ -237,7 +237,7 @@ struct CloudSetupView: View {
                 Text("Read comics from the cloud")
             } footer: {
                 Text(service == .torBox
-                     ? "Copy your API key from Settings on torbox.app. Riot Reader only reads: it never changes or deletes anything in your account."
+                     ? "Copy your API key from Settings on torbox.app. Browsing comics here never changes or deletes anything in your account."
                      : "Riot Reader only reads: it never changes or deletes anything on the server.")
             }
             Section {

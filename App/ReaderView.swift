@@ -47,6 +47,7 @@ struct ReaderView: View {
         .overlay { if dimmer.isShowing { BrightnessBadge(level: dimmer.level).allowsHitTesting(false) } }
         .onChange(of: showsControls) { _, shows in if shows { reader.preparePreviews(whole: true) } }
         .sheet(isPresented: $dating) { FinishDateSheet(book: reader.book) }
+        .modifier(TorrentImportHost(isActive: true))
         .statusBarHidden(!showsControls)
         .persistentSystemOverlays(showsControls ? .automatic : .hidden)
         .task { await reader.load() }

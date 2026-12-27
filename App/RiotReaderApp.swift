@@ -9,6 +9,7 @@ struct RiotReaderApp: App {
     @StateObject private var releases: ReleaseModel
     @StateObject private var tracked: TrackedModel
     @StateObject private var anilist: AniListModel
+    @StateObject private var torbox = TorBoxModel()
     @StateObject private var selection = Selection()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -32,6 +33,9 @@ struct RiotReaderApp: App {
                 .environmentObject(tracked)
                 .environmentObject(selection)
                 .environmentObject(anilist)
+                .environmentObject(torbox)
+                // Magnets and torrent files shared from other apps.
+                .onOpenURL { torbox.open($0) }
                 .environment(\.theme, settings.themeName.theme)
                 .preferredColorScheme(settings.themeName.theme.isDark ? .dark : .light)
                 .tint(settings.themeName.theme.accent)
@@ -52,8 +56,9 @@ struct RootView: View {
 
     var body: some View {
         MainView()
-        .fullScreenCover(item: $model.openBook) { book in
-            ReaderView(book: book, app: model)
-        }
+            .modifier(TorrentImportHost(isActive: model.openBook == nil))
+            .fullScreenCover(item: $model.openBook) { book in
+                ReaderView(book: book, app: model)
+            }
     }
 }

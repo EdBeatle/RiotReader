@@ -81,8 +81,16 @@ This app isn't affiliated with AniList.
 - **CBZ** files open straight away: only the pages you look at are fetched, and they are kept so they aren't fetched twice. If the server only sends whole files, the comic is downloaded instead.
 - **CBR, CB7, CBT and PDF** files are downloaded first, then open by themselves.
 - Downloads go to the Local library and continue where they stopped. The app has to stay open.
-- For TorBox, sign in with your API key. The app only reads; it has no way to change or delete anything there.
+- For TorBox, sign in with your API key. Browsing comics only reads; adding torrents is separate, see below.
 - Scroll mode works best with downloaded comics, because page sizes aren't known in advance.
+
+### Torrents
+
+**Torrents**, in Cloud and in Settings, shows what's in your TorBox account and adds to it, once you enter your TorBox API key.
+
+- Paste a magnet or a link to a torrent file, choose a `.torrent` file, or share one from another app. With LiveContainer, share it to LiveContainer and pick Riot Reader there.
+- The app reads and checks the torrent, shows what's in it and asks before adding it. It looks in your account first, so nothing is added twice.
+- It works with any link that leads straight to a torrent, and has no search of its own. Only add what you're allowed to download.
 
 ### Releases
 

@@ -6,6 +6,7 @@ enum Place: Hashable {
     case myComics, toBeRead, tracked(String)
     case storage
     case aniList, aniListTitle(Int)
+    case torrents, torrent(Int)
     case library(Library)
 }
 
@@ -63,7 +64,7 @@ struct MainView: View {
                     ZStack {
                         if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
                         if mode == .cloud, cloudPath.isEmpty, hasCloud {
-                            HStack { Spacer(); shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) } }
+                            HStack { Spacer(); cloudButtons }
                         }
                         modeSwitch.frame(width: 340)
                     }
@@ -82,7 +83,7 @@ struct MainView: View {
             modeSwitch
             if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
             if mode == .cloud, cloudPath.isEmpty, hasCloud {
-                HStack { Spacer(); shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) } }
+                HStack { Spacer(); cloudButtons }
             }
         }
     }
@@ -92,6 +93,13 @@ struct MainView: View {
             ForEach(LibraryMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
+    }
+
+    private var cloudButtons: some View {
+        HStack(spacing: 0) {
+            shortcut("Torrents", "arrow.down.circle") { cloudPath.append(Place.torrents) }
+            shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) }
+        }
     }
 
     private var localButtons: some View {
@@ -171,6 +179,8 @@ struct PlaceView: View {
             case .stats: StatsView()
             case .settings: SettingsView()
             case .storage: StorageView()
+            case .torrents: TorrentsView()
+            case .torrent(let id): TorrentDetailView(id: id)
             case .aniList: AniListView()
             case .aniListTitle(let id): AniTitleView(id: id)
             case .library(let library): LibraryView(library: library).id(library.id)
