@@ -84,6 +84,16 @@ This app isn't affiliated with AniList.
 - For TorBox, sign in with your API key. Browsing comics only reads; adding torrents is separate, see below.
 - Scroll mode works best with downloaded comics, because page sizes aren't known in advance.
 
+### Discovery
+
+Follows RSS and Atom feeds. Open it from **Cloud**, **Releases** or the Komga sidebar.
+
+- Add a feed's address, or that of a site that has one. **Manage feeds** renames and removes them, sets how often they're checked, and imports and exports OPML files.
+- Search covers the entries saved from all your feeds. Filter by feed, date and unread, and sort by date or feed.
+- The newest 1,000 entries of each feed are kept. Entries are recognised by their GUID or Atom ID, or else their address, so they don't repeat and stay read.
+- Feeds are checked while the app is open, not in the background.
+- An entry with a magnet or a torrent file has **Add to TorBox**, which opens the same importer as everywhere else.
+
 ### Torrents
 
 **Torrents**, in Cloud and in Settings, shows what's in your TorBox account and adds to it, once you enter your TorBox API key.

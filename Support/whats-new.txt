@@ -1,1 +1,1 @@
-Add torrents to your TorBox account from a magnet, a torrent file, a link or the Share Sheet, and follow their progress.
+Discovery: follow RSS and Atom feeds, search them, and bring your list from another reader.

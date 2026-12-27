@@ -7,6 +7,7 @@ enum Place: Hashable {
     case storage
     case aniList, aniListTitle(Int)
     case torrents, torrent(Int)
+    case discovery, feeds, feedEntry(String)
     case library(Library)
 }
 
@@ -38,7 +39,7 @@ struct MainView: View {
             case .cloud:
                 CloudView(path: $cloudPath)
             case .releases:
-                NavigationStack { ReleasesView().background { Backdrop() } }
+                NavigationStack { ReleasesView().background { Backdrop() }.modifier(Destinations()) }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if selection.isOn { SelectionBar() } }
@@ -48,8 +49,6 @@ struct MainView: View {
         .sheet(isPresented: $releases.isSearching) { ReleaseSearch() }
         .sheet(item: $anilist.linking) { AniSearch(linking: $0.name) }
     }
-
-    private var hasCloud: Bool { cloud.config != nil }
 
     // MARK: Top bar
 
@@ -63,7 +62,7 @@ struct MainView: View {
                 ViewThatFits(in: .horizontal) {
                     ZStack {
                         if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
-                        if mode == .cloud, cloudPath.isEmpty, hasCloud {
+                        if mode == .cloud, cloudPath.isEmpty {
                             HStack { Spacer(); cloudButtons }
                         }
                         modeSwitch.frame(width: 340)
@@ -82,7 +81,7 @@ struct MainView: View {
         VStack(spacing: 4) {
             modeSwitch
             if showsTools { HStack { LocalFilters(search: $localSearch); Spacer(); localButtons } }
-            if mode == .cloud, cloudPath.isEmpty, hasCloud {
+            if mode == .cloud, cloudPath.isEmpty {
                 HStack { Spacer(); cloudButtons }
             }
         }
@@ -97,8 +96,15 @@ struct MainView: View {
 
     private var cloudButtons: some View {
         HStack(spacing: 0) {
-            shortcut("Torrents", "arrow.down.circle") { cloudPath.append(Place.torrents) }
-            shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) }
+            Button { cloudPath.append(Place.discovery) } label: {
+                Label("Discovery", systemImage: "newspaper").labelStyle(.titleAndIcon).padding(.horizontal, 8).frame(height: 44)
+                    // So it never runs into the switch.
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            }
+            if cloud.config != nil {
+                shortcut("Torrents", "arrow.down.circle") { cloudPath.append(Place.torrents) }
+                shortcut("Settings", "gearshape") { cloudPath.append(Place.settings) }
+            }
         }
     }
 
@@ -138,6 +144,7 @@ struct MainView: View {
                 row("Reading List", "bookmark", .readingList)
                 row("Favorites", "heart", .favorites)
                 row("Stats", "chart.bar", .stats)
+                row("Discovery", "newspaper", .discovery)
                 Section("Libraries") {
                     ForEach(model.libraries) { row($0.name, "books.vertical", .library($0)) }
                 }
@@ -179,6 +186,9 @@ struct PlaceView: View {
             case .stats: StatsView()
             case .settings: SettingsView()
             case .storage: StorageView()
+            case .discovery: DiscoveryView()
+            case .feeds: FeedsView()
+            case .feedEntry(let id): FeedEntryView(id: id)
             case .torrents: TorrentsView()
             case .torrent(let id): TorrentDetailView(id: id)
             case .aniList: AniListView()

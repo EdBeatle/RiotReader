@@ -10,6 +10,7 @@ struct RiotReaderApp: App {
     @StateObject private var tracked: TrackedModel
     @StateObject private var anilist: AniListModel
     @StateObject private var torbox = TorBoxModel()
+    @StateObject private var discovery = DiscoveryModel()
     @StateObject private var selection = Selection()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -34,6 +35,7 @@ struct RiotReaderApp: App {
                 .environmentObject(selection)
                 .environmentObject(anilist)
                 .environmentObject(torbox)
+                .environmentObject(discovery)
                 // Magnets and torrent files shared from other apps.
                 .onOpenURL { torbox.open($0) }
                 .environment(\.theme, settings.themeName.theme)
@@ -41,8 +43,12 @@ struct RiotReaderApp: App {
                 .tint(settings.themeName.theme.accent)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model.flushInBackground() }
+            if phase == .background {
+                model.flushInBackground()
+                discovery.setActive(false)
+            }
             if phase == .active {
+                discovery.setActive(true)
                 model.becameActive()
                 cloud.becameActive()
                 Task { await anilist.push() }

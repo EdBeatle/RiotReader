@@ -62,6 +62,9 @@ struct ReleasesView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 240)
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink(value: Place.discovery) { Label("Discovery", systemImage: "newspaper").labelStyle(.titleAndIcon) }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { releases.searchText = ""; releases.isSearching = true } label: { Label("Find a series", systemImage: "magnifyingglass") }
             }

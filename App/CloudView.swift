@@ -17,7 +17,10 @@ struct CloudView: View {
                 Text(cloud.message ?? "")
             }
         } else {
-            CloudSetupView()
+            // In a stack too, so Discovery opens without a connected service.
+            NavigationStack(path: $path) {
+                CloudSetupView().toolbar(.hidden, for: .navigationBar).modifier(Destinations())
+            }
         }
     }
 }
