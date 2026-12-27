@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 import UIKit
 
@@ -175,6 +176,7 @@ struct AniTitleView: View {
                     }
                     progress(media)
                     sync(media)
+                    official(media)
                     if let problem = anilist.problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(theme.text) }
                 }
                 .padding(20)
@@ -266,6 +268,18 @@ struct AniTitleView: View {
             }
             .buttonStyle(.bordered)
             .disabled(working)
+        }
+    }
+
+    @ViewBuilder private func official(_ media: AniMedia) -> some View {
+        let links = media.readingLinks
+        if !links.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Read officially").font(.headline).foregroundStyle(theme.text)
+                ForEach(links, id: \.url) { link in
+                    Link(link.title, destination: link.url)
+                }
+            }
         }
     }
 
@@ -380,13 +394,14 @@ struct AniListSheet: View {
     @EnvironmentObject private var anilist: AniListModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.webAuthenticationSession) private var window
     @State private var clientID = ""
     @State private var token = ""
     @State private var copied = false
     @State private var working = false
     @State private var error: String?
 
-    private static let redirect = "https://anilist.co/api/v2/oauth/pin"
+    private var page: URL? { AniListClient.signInPage(clientID: clientID.trimmingCharacters(in: .whitespaces)) }
 
     var body: some View {
         NavigationStack {
@@ -394,30 +409,33 @@ struct AniListSheet: View {
                 Section {
                     if let site = URL(string: "https://anilist.co/settings/developer") { Link("Open AniList's developer page", destination: site) }
                     Button(copied ? "Copied" : "Copy the redirect address") {
-                        UIPasteboard.general.string = Self.redirect
+                        UIPasteboard.general.string = AniListClient.redirect
                         copied = true
                     }
                     TextField("Client ID", text: $clientID).keyboardType(.numberPad)
                 } header: {
-                    Text("1. Once only")
+                    Text("Once only")
                 } footer: {
-                    Text("Create a new client there. Name it Riot Reader and paste the address as its Redirect URL. Then type its ID here, which is a short number. The app doesn't need the secret.")
+                    Text("Create a client there, or edit the one you have. Name it Riot Reader and set its Redirect URL to \(AniListClient.redirect). Then type its ID here, which is a short number. The app doesn't need the secret.")
                 }
                 Section {
-                    Button("Sign in on AniList") {
-                        anilist.remember(clientID: clientID)
-                        if let url = URL(string: "https://anilist.co/api/v2/oauth/authorize?client_id=\(clientID)&response_type=token") { openURL(url) }
-                    }
-                    .disabled(clientID.isEmpty || !clientID.allSatisfy(\.isNumber))
-                    SecureField("Token", text: $token)
-                } header: {
-                    Text("2. Sign in")
-                } footer: {
-                    Text("AniList shows a long token after you approve. Copy all of it, come back and paste it here. It works for a year.")
-                }
-                Section {
-                    Button(working ? "Connecting…" : "Connect", action: connect).disabled(working || token.isEmpty)
+                    Button(working ? "Signing in…" : "Sign in", action: signIn).disabled(working || page == nil)
                     if let error { Text(error).foregroundStyle(.red) }
+                } footer: {
+                    Text("AniList opens in a small window and signs you in for a year.")
+                }
+                Section {
+                    DisclosureGroup("If the window doesn't work") {
+                        Text("Change the client's Redirect URL to https://anilist.co/api/v2/oauth/pin. AniList then shows a long token, which you can paste here.")
+                            .font(.subheadline)
+                        Button("Open the page in the browser") {
+                            anilist.remember(clientID: clientID)
+                            if let page { openURL(page) }
+                        }
+                        .disabled(page == nil)
+                        SecureField("Token", text: $token)
+                        Button("Connect with the token") { connect(token) }.disabled(working || token.isEmpty)
+                    }
                 }
             }
             .navigationTitle("Connect AniList")
@@ -427,13 +445,30 @@ struct AniListSheet: View {
         .onAppear { clientID = anilist.clientID }
     }
 
-    private func connect() {
+    private func signIn() {
+        guard let page else { return }
         working = true
         error = nil
-        anilist.remember(clientID: clientID)
         Task {
             do {
-                try await anilist.signIn(pasted: token)
+                let answer = try await window.authenticate(using: page, callbackURLScheme: AniListClient.scheme)
+                guard answer.absoluteString.contains("access_token=") else { throw AniListError.server("sign-in was declined") }
+                connect(answer.absoluteString)
+            } catch {
+                working = false
+                // Closing the window yourself isn't a problem to report.
+                if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func connect(_ answer: String) {
+        working = true
+        error = nil
+        anilist.remember(clientID: clientID.trimmingCharacters(in: .whitespaces))
+        Task {
+            do {
+                try await anilist.signIn(pasted: answer)
                 dismiss()
             } catch {
                 self.error = error.localizedDescription

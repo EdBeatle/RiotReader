@@ -42,6 +42,13 @@ struct AniMedia: Codable, Hashable, Identifiable, Sendable {
         var userPreferred: String?
     }
     struct Cover: Codable, Hashable, Sendable { var large: String? }
+    struct Link: Codable, Hashable, Sendable {
+        var url: String?
+        var site: String?
+        var type: String?
+        var language: String?
+        var isDisabled: Bool?
+    }
     struct Year: Codable, Hashable, Sendable { var year: Int? }
 
     let id: Int
@@ -54,12 +61,22 @@ struct AniMedia: Codable, Hashable, Identifiable, Sendable {
     var coverImage: Cover?
     var startDate: Year?
     var siteUrl: String?
+    /// Optional, like the rest, so lists saved by version 1.8 still load.
+    var externalLinks: [Link]?
     var mediaListEntry: AniEntry?
 
     var name: String { title.userPreferred ?? title.english ?? title.romaji ?? title.native ?? "Untitled" }
     /// What the English edition is called, for finding its releases.
     var englishName: String { title.english ?? name }
     var cover: URL? { coverImage?.large.flatMap(URL.init(string:)) }
+    /// Official sites and apps that offer it, such as MANGA Plus.
+    var readingLinks: [(title: String, url: URL)] {
+        (externalLinks ?? []).compactMap { link in
+            guard link.type == "STREAMING", link.isDisabled != true, let site = link.site,
+                  let url = link.url.flatMap(URL.init(string:)), url.scheme == "https" || url.scheme == "http" else { return nil }
+            return (link.language.map { "\(site) (\($0))" } ?? site, url)
+        }
+    }
     var isNovel: Bool { format == "NOVEL" }
     var isFinished: Bool { status == "FINISHED" }
 
@@ -186,10 +203,19 @@ actor AniListClient {
         return text.components(separatedBy: .whitespacesAndNewlines).joined()
     }
 
+    /// Where AniList sends you after signing in. The sign-in window catches it.
+    static let scheme = "riotreader"
+    static let redirect = "riotreader://anilist"
+
+    static func signInPage(clientID: String) -> URL? {
+        guard !clientID.isEmpty, clientID.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return URL(string: "https://anilist.co/api/v2/oauth/authorize?client_id=\(clientID)&response_type=token")
+    }
+
     private static let entryFields = "id status progress progressVolumes updatedAt"
     private static let mediaFields = """
         id title { romaji english native userPreferred } synonyms format status volumes chapters \
-        coverImage { large } startDate { year } siteUrl
+        coverImage { large } startDate { year } siteUrl externalLinks { url site type language isDisabled }
         """
 
     func viewer() async throws -> AniUser {

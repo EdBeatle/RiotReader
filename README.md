@@ -59,7 +59,8 @@ The **AniList** folder in the reading list shows your manga list, starting with 
 - Series are matched to your list by title. For the rest, touch and hold a series and choose **Link to AniList**.
 - For a volume, the chapter is sent too if the page names inside the file say it, such as `c021`.
 - Deluxe and omnibus editions number their volumes differently, so only their chapters are sent.
-- Signing in needs a client ID, which is free: the app explains how to make one.
+- Signing in opens AniList in a small window. It needs a client ID, which is free: the app explains how to make one.
+- A manga's page lists official places to read it, such as MANGA Plus, when AniList knows them.
 
 This app isn't affiliated with AniList.
 
