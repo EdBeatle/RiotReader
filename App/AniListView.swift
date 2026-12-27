@@ -222,7 +222,7 @@ struct AniTitleView: View {
             }
             Stepper("Volume \(volumes)", value: $volumes, in: 0...(media.volumes ?? 9999))
             Stepper("Chapter \(chapters)", value: $chapters, in: 0...(media.chapters ?? 9999))
-            if volumes != media.mediaListEntry?.progressVolumes ?? 0 || chapters != media.mediaListEntry?.progress ?? 0 {
+            if isEdited(media) {
                 Button("Save to AniList") { save(AniChange(volumes: volumes, chapters: chapters), media) }.buttonStyle(.borderedProminent)
             }
         }
@@ -230,6 +230,12 @@ struct AniTitleView: View {
         .padding(16)
         .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
         .disabled(working)
+    }
+
+    private func isEdited(_ media: AniMedia) -> Bool {
+        let savedVolumes: Int = media.mediaListEntry?.progressVolumes ?? 0
+        let savedChapters: Int = media.mediaListEntry?.progress ?? 0
+        return volumes != savedVolumes || chapters != savedChapters
     }
 
     /// Offers to bring the two sides together when one is ahead.

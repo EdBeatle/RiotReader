@@ -193,15 +193,14 @@ final class AniListModel: ObservableObject {
             guard let media = match(book.seriesTitle ?? book.title) else { continue }
             let reading = AniReading.from(book)
             furthest[media.id] = (furthest[media.id] ?? AniReading()).merged(reading)
-            let other = last[media.id]?.reading
-            if other == nil || (reading.volume ?? 0, reading.chapter ?? 0) > (other?.volume ?? 0, other?.chapter ?? 0) {
-                last[media.id] = (book, reading)
-            }
+            if let other = last[media.id]?.reading, !reading.isFurther(than: other) { continue }
+            last[media.id] = (book, reading)
         }
         // Volumes may name their chapters inside. Only the last one matters.
         for (id, item) in last {
-            guard let media = data.media(id: id), item.reading.chapter == nil,
-                  item.reading.volume == nil || item.reading.volume ?? 0 > media.mediaListEntry?.progressVolumes ?? 0 else { continue }
+            guard let media = data.media(id: id), item.reading.chapter == nil else { continue }
+            let known: Int = media.mediaListEntry?.progressVolumes ?? 0
+            if let volume = item.reading.volume, volume <= known { continue }
             furthest[id] = furthest[id]?.merged(AniReading.from(item.book, names: await app.pageNames(item.book)))
         }
         queue(furthest)

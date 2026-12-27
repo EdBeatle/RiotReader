@@ -80,6 +80,12 @@ struct AniReading: Codable, Hashable, Sendable {
         AniReading(volume: [volume, other.volume].compactMap { $0 }.max(), chapter: [chapter, other.chapter].compactMap { $0 }.max())
     }
 
+    func isFurther(than other: AniReading) -> Bool {
+        let mine: Int = volume ?? 0, theirs: Int = other.volume ?? 0
+        if mine != theirs { return mine > theirs }
+        return (chapter ?? 0) > (other.chapter ?? 0)
+    }
+
     /// - Parameter names: the file names of its pages, which in many manga
     ///   releases say the chapter: "Title v03 - c021 - p004".
     static func from(_ book: Book, names: [String] = []) -> AniReading {
@@ -127,7 +133,9 @@ extension AniMedia {
         guard change != AniChange() else { return nil }
 
         if entry?.status == .repeating { return change }
-        let isDone = isFinished && ((volumes.map { change.volumes == $0 } ?? false) || (chapters.map { change.chapters == $0 } ?? false))
+        let hasLastVolume = volumes != nil && change.volumes == volumes
+        let hasLastChapter = chapters != nil && change.chapters == chapters
+        let isDone = isFinished && (hasLastVolume || hasLastChapter)
         if isDone {
             change.status = .completed
             change.volumes = volumes ?? change.volumes
